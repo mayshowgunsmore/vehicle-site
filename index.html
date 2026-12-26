@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="version" content="2.0">
+<title>汽機車保養紀錄</title>
+<meta name="theme-color" content="#ff7d26">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+  --cone:light-dark(#ff7d26,#e9701c);--on-cone:#1b1d20;
+  --bg:light-dark(#ffffff,#1b1d20);--panel:light-dark(#f3f3f1,#272a2e);--ink:light-dark(#1b1d20,#f1f1ee);
+  --mute:light-dark(#5a5e64,#adb1b7);--line:light-dark(#d9dad7,#3b3f45);--road:#2a2d31;
+  --brake:light-dark(#b8141b,#ff8078);--brake-bg:light-dark(#fde6e4,#48211f);
+  --key:light-dark(#b34700,#ff9a52);--key-bg:light-dark(#ffe9d8,#46301f);
+  --num:"Barlow Semi Condensed","PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h2{font-size:22px;line-height:1.25}h3{font-size:17px;line-height:1.35}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--key);outline-offset:2px}[hidden]{display:none!important}
+.wrap{max-width:1120px;margin:auto;padding-inline:max(16px,4vw)}.n{font-family:var(--num);font-variant-numeric:tabular-nums}.mute{color:var(--mute)}.small{font-size:14px}
+.btn{min-height:44px;padding:8px 18px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-weight:600}
+.btn.main{background:var(--cone);border-color:var(--cone);color:var(--on-cone)}.btn.dark{background:var(--road);border-color:var(--road);color:#fff}.btn.bad{color:var(--brake)}.btn:disabled{opacity:.5;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body class="locked">
+
+<style>
+header{background:var(--cone);color:var(--on-cone)}
+header .wrap{padding-block:16px 18px}
+header h1{font-size:18px}
+#plates{display:flex;gap:12px;overflow-x:auto;padding:14px 7px 10px;margin-inline:-7px;scrollbar-width:thin}
+.plate{flex:none;display:grid;justify-items:center;gap:4px;border:0;background:none;padding:0;min-height:44px;color:inherit}
+.plate b{display:grid;place-items:center;height:56px;min-width:118px;padding:0 16px;border-radius:7px;border:2px solid #1b1d20;background:#fff;color:#16181a;font:700 27px/1 var(--num);letter-spacing:.03em;white-space:nowrap;position:relative}
+.plate b.zh{font-size:19px;letter-spacing:0}
+.plate b::before,.plate b::after{content:"";position:absolute;top:5px;width:6px;height:6px;border-radius:50%;background:#8a8d91;box-shadow:inset 0 0 0 1px #55585c}
+.plate b::before{left:26%}.plate b::after{right:26%}
+.plate.green b{background:#0b7a43;color:#fff}.plate.yellow b{background:#ffd21f}.plate.red b{background:#c9151e;color:#fff}
+.plate.ev b{padding-bottom:9px}.plate.ev b i{position:absolute;bottom:3px;font:600 11px/1 "PingFang TC","Microsoft JhengHei",sans-serif;color:#0b7a43;letter-spacing:.1em}
+.plate.all b{background:var(--road);color:#fff}
+.plate span{font-size:14px;font-weight:600;padding:1px 8px;border-radius:5px}
+.plate[aria-pressed=true] span{background:var(--on-cone);color:#fff}
+.plate[aria-pressed=true] b{box-shadow:0 0 0 3px var(--cone),0 0 0 6px var(--on-cone)}.plate:focus-visible{outline-color:#1b1d20}
+#dash{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:end;margin-top:8px}
+.odo{display:flex;gap:3px;margin-top:4px}
+.odo i{font:600 30px/44px var(--num);width:32px;text-align:center;background:var(--road);color:#fff;border-radius:4px;box-shadow:inset 0 9px 8px -7px #000,inset 0 -9px 8px -7px #000}
+.odo i.z{color:#85898f}.odo u{align-self:end;text-decoration:none;font-weight:600;margin-left:6px}
+#dash .btn{min-height:52px;font-size:18px;padding-inline:26px;margin-left:auto}
+.lane{height:14px;background:var(--road);position:relative}.lane::after{content:"";position:absolute;inset:6px 0;background:repeating-linear-gradient(90deg,#fff 0 34px,transparent 34px 62px)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:4px}
+nav a{padding:12px 16px;min-height:48px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+nav a[aria-current]{color:var(--ink);border-color:var(--cone)}
+#msg{padding-block:14px;background:var(--key-bg)}
+#gate{padding-block:36px 56px}#gate>div{max-width:560px;display:grid;gap:16px;justify-items:start}#gate .btn{min-height:50px;font-size:17px}
+body.locked nav,body.locked main,body.locked #plates,body.locked #dash,body.locked #msg{display:none!important}
+@media(max-width:699px){
+  nav{position:fixed;top:auto;bottom:0;left:0;right:0;border:0;border-top:1px solid var(--line)}
+  nav .wrap{padding:0}nav a{flex:1;text-align:center;padding:13px 2px;font-size:15px;border-bottom:0;border-top:3px solid transparent}
+  body{padding-bottom:64px}#dash .btn{margin-left:0;flex:1 1 100%}
+}
+</style>
+<header>
+  <div class="wrap">
+    <h1>汽機車保養紀錄</h1>
+    <div id="plates" role="group" aria-label="選擇車輛"></div>
+    <div id="dash"></div>
+  </div>
+  <div class="lane"></div>
+</header>
+<nav aria-label="頁面"><div class="wrap">
+  <a href="#home">首頁</a><a href="#log">紀錄</a><a href="#stats">統計</a><a href="#cars">車輛</a><a href="#excel">Excel</a>
+</div></nav>
+<div id="msg" hidden role="status"><div class="wrap"></div></div>
+<section id="gate" aria-live="polite"><div class="wrap"><h2>載入中…</h2></div></section>
+
+<style>
+main{padding-block:26px 56px}
+.cols{display:grid;gap:34px clamp(28px,5vw,64px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.cols{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}}
+.head{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.list>li{border-bottom:1px solid var(--line)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;width:100%;padding:13px 6px;border:0;background:none;text-align:start;align-items:start}
+button.row:hover{background:var(--panel)}
+.row strong{font-weight:600}.row .r{text-align:end;white-space:nowrap;font-weight:600}
+.row .sub{grid-column:1/-1;font-size:14px;color:var(--mute)}
+.tag{font-weight:700;font-size:15px;padding:2px 9px;border-radius:5px;background:var(--panel)}
+.tag.over{background:var(--brake-bg);color:var(--brake)}.tag.now{background:var(--key-bg);color:var(--key)}
+.big{font:600 44px/1.05 var(--num)}.big small{font-size:18px;font-weight:600}
+.pair{display:flex;flex-wrap:wrap;gap:18px 40px;margin-bottom:22px}
+.empty{background:var(--panel);border-radius:10px;padding:26px 22px;display:grid;gap:10px;justify-items:start}
+.filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+.filters>*{flex:1 1 140px}.filters>input{flex:2 1 260px}
+input,select,textarea{width:100%;min-height:46px;padding:9px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
+textarea{min-height:76px;resize:vertical}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark(#d95b00,#ff8b3a);flex:none;margin:0}
+.day{font-weight:700;padding:20px 6px 6px;display:flex;justify-content:space-between}
+</style>
+<main class="wrap">
+  <section id="v-home" hidden><div id="home-note" class="empty" hidden style="margin-bottom:26px"></div><div class="cols">
+    <div><div class="head"><h2>接下來要處理</h2></div><div id="due"></div></div>
+    <div><h2 style="margin-bottom:12px">花費</h2><div id="spent"></div><div class="head"><h3>最近的紀錄</h3><a href="#log" style="color:var(--key)">看全部</a></div><div id="recent"></div></div>
+  </div></section>
+
+  <section id="v-log" hidden>
+    <div class="head"><h2>紀錄</h2><button class="btn main" data-do="add">記一筆</button></div>
+    <div class="filters">
+      <input id="q" type="search" placeholder="搜尋店家、項目、備註" aria-label="搜尋紀錄">
+      <select id="f-type" aria-label="類別"><option value="">全部類別</option></select>
+      <select id="f-year" aria-label="年份"><option value="">全部年份</option></select>
+    </div>
+    <p id="log-sum" class="mute"></p><div id="log-list"></div>
+  </section>
+
+  <style>
+  .bars{display:flex;align-items:end;gap:2px;height:200px;border-bottom:1.5px solid var(--mute)}
+  .bars button{flex:1;height:100%;border:0;background:none;padding:0;display:flex;align-items:end;justify-content:center;position:relative}
+  .bars button i{display:block;width:min(70%,34px);background:light-dark(#e2631a,#f07f35);border-radius:4px 4px 0 0}
+  .bars button:hover i,.bars button:focus-visible i{background:var(--ink)}
+  .xs{display:flex;gap:2px}.xs span{flex:1;text-align:center;font:500 13px/1.8 var(--num);color:var(--mute);white-space:nowrap;overflow:visible}
+  .read{min-height:28px;font-weight:600}
+  .hb{display:grid;grid-template-columns:4em minmax(0,1fr) auto;gap:8px 12px;align-items:center}
+  .hb i{display:block;height:18px;border-radius:0 4px 4px 0;background:light-dark(#e2631a,#f07f35);min-width:2px}
+  .hb b{text-align:end;font-weight:600}
+  #eco svg{display:block;width:100%;height:210px;overflow:visible}#eco text{font:500 13px var(--num);fill:var(--mute)}
+  .stat{display:grid;gap:36px}table{border-collapse:collapse;width:100%}th,td{padding:7px 10px;text-align:end;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:start}.scroll{overflow-x:auto}
+  summary{cursor:pointer;min-height:44px;padding:10px 0;color:var(--key);font-weight:600}
+  </style>
+  <section id="v-stats" hidden>
+    <div class="head"><h2>統計</h2><select id="range" aria-label="期間" style="width:auto"><option value="12">最近 12 個月</option><option value="y0">今年</option><option value="y1">去年</option><option value="all">全部期間</option></select></div>
+    <div id="stats" class="stat"></div>
+  </section>
+
+  <section id="v-cars" hidden>
+    <div class="head"><h2>車輛</h2><button class="btn main" data-do="car-new">新增車輛</button></div>
+    <p id="cars-full" class="hint warn" hidden></p>
+    <div id="cars"></div>
+  </section>
+
+  <section id="v-excel" hidden><div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))">
+    <div><h2>匯出 Excel</h2><p class="mute" style="margin:6px 0 16px">一個檔案，內含總覽、車輛、全部紀錄、各類明細、保養維修明細和年度統計。建議每隔幾個月匯出一份當備份。</p>
+      <div style="display:grid;gap:14px">
+        <label>車輛<select id="x-car"></select></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><label>從<input id="x-from" type="date"></label><label>到<input id="x-to" type="date"></label></div>
+        <p class="small mute">日期留空就是全部期間。</p>
+        <button class="btn main" id="x-go">匯出 Excel</button><p id="x-msg" role="status"></p>
+      </div></div>
+    <div><h2>匯入 Excel</h2><p class="mute" style="margin:6px 0 16px">讀取這個網站匯出的檔案。可以先在 Excel 的「全部紀錄」修改或加新列，新列的「編號」留空就好；保養維修每一項的名稱、金額和備註要改「保養維修明細」。只會新增和更新，不會刪除網站上的紀錄。</p>
+      <label>選擇檔案<input id="i-file" type="file" accept=".xlsx"></label><div id="i-out" style="margin-top:14px" role="status"></div></div>
+    <div><h2>帳號</h2><p style="margin:6px 0 4px">目前登入：<b id="who" style="overflow-wrap:anywhere"></b></p><p class="small mute" id="sync" role="status">全部紀錄都已經存進雲端。</p>
+      <p class="small mute" style="margin:10px 0 16px">紀錄存在網站擁有者的 Firebase 專案。你在網站上只看得到自己的車和紀錄，但擁有者可以在 Firebase 主控台看到所有人的資料。登出時會把這台裝置上存著的紀錄清掉，雲端上的紀錄還在。</p>
+      <button class="btn" id="out">登出</button></div>
+  </div></section>
+</main>
+
+<style>
+dialog{width:min(640px,100%);max-width:100%;max-height:100dvh;margin:auto;padding:0;border:0;border-radius:14px;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgb(15 16 18/.6)}
+dialog form{display:flex;flex-direction:column;max-height:min(100dvh,900px)}
+.top{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+.body{overflow-y:auto;padding:18px 20px;display:grid;gap:16px}
+.foot{display:flex;gap:10px;padding:14px 20px;border-top:1px solid var(--line)}.foot .main{flex:1}
+@media(max-width:600px){dialog.sheet{width:100%;height:100dvh;margin:0;border-radius:0}dialog.sheet form{height:100dvh;max-height:none}}
+.g2{display:grid;gap:16px 12px;grid-template-columns:repeat(2,minmax(0,1fr))}
+label,.f{display:grid;gap:5px;align-content:start;font-weight:600}label>input,label>select,label>textarea{font-weight:400}
+label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:500}
+.hint{font-size:14px;font-weight:400;color:var(--mute)}.hint.warn{color:var(--brake);font-weight:600}
+.seg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}@media(max-width:600px){.seg{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.seg button,.chips button{min-height:44px;padding:6px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.seg [aria-pressed=true],.chips [aria-pressed=true]{background:var(--road);border-color:var(--road);color:#fff}
+:root[data-theme=dark] .seg [aria-pressed=true],:root[data-theme=dark] .chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .seg [aria-pressed=true],:root:not([data-theme=light]) .chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}}
+.items>.line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 12px;align-items:center;padding:8px 0}
+.line strong{display:block;font-weight:600}.line .small{display:block;font-weight:400}.line .btn{padding-inline:12px}
+.items>.draft{display:grid;gap:14px;background:var(--panel);border-radius:10px;padding:16px;margin-block:10px;border:0}
+.items:has(>.draft:first-child){border-top:0}
+.draft>.hint:empty{display:none}
+.acts{display:flex;gap:10px}.acts .keep{flex:1;background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.link{border:0;background:none;padding:6px 0;color:var(--key);font-weight:600;text-decoration:underline}
+.plan{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,.8fr);gap:8px;align-items:center}
+.plan input{padding-inline:8px}
+.plan .mine{display:flex;flex-direction:column;gap:2px;min-width:0}.plan .mine strong{overflow-wrap:anywhere}.plan .mine .link{padding:2px 0}
+#ask-p{white-space:pre-line}
+#toast{width:max-content;position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:20;display:flex;gap:14px;align-items:center;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:9px;max-width:calc(100% - 32px)}
+#toast button{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;min-height:36px}
+.car{padding:22px 0;border-top:1px solid var(--line);display:grid;gap:14px}
+.car .facts{display:flex;flex-wrap:wrap;gap:4px 22px}
+.meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.meter i{display:block;height:100%;background:var(--mute)}.meter i.now{background:var(--cone)}.meter i.over{background:var(--brake)}
+.plans{display:grid;gap:14px 34px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+</style>
+<dialog id="rec" class="sheet" aria-labelledby="rec-t"><form method="dialog" novalidate><div class="top"><h2 id="rec-t"></h2><button type="button" class="btn" data-do="close">取消</button></div><div class="body" id="rec-b"></div><div class="foot"><button type="button" class="btn bad" id="rec-del">刪除</button><button class="btn main" id="rec-save">儲存</button></div></form></dialog>
+<dialog id="car" class="sheet" aria-labelledby="car-t"><form method="dialog" novalidate><div class="top"><h2 id="car-t"></h2><button type="button" class="btn" data-do="close">取消</button></div><div class="body" id="car-b"></div><div class="foot"><button type="button" class="btn bad" id="car-del">刪除</button><button class="btn main" id="car-save">儲存車輛</button></div></form></dialog>
+<dialog id="ask" aria-labelledby="ask-t"><div class="body"><h2 id="ask-t"></h2><p id="ask-p"></p></div><div class="foot"><button class="btn" id="ask-no" style="flex:1">取消</button><button class="btn bad" id="ask-yes" style="flex:1"></button></div></dialog>
+<div id="toast" hidden role="status"></div>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script src="logic.js"></script>
+<script src="excel.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+<script>if ('serviceWorker' in navigator && !window.SW_OFF && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => { });</script>
+</body>
+</html>

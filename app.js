@@ -1,0 +1,646 @@
+/* 畫面與操作。登入和存檔在 store.js（Firebase）：vehicles/<編號>、records/<編號>，一筆一份文件，每個人只有自己的。 */
+{
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = n => Math.round(n).toLocaleString('zh-TW');
+  const dec = (n, d = 1) => n.toLocaleString('zh-TW', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const mem = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } } };
+  const VIEWS = ['home', 'log', 'stats', 'cars', 'excel'];
+
+  let ready = { vehicles: false, records: false }, cars = [], recs = [];
+  let vid = mem.get('vid') || '', view = 'home', shown = 60, allDue = false;
+  let form = null, carForm = null; // 正在填的表單
+
+  /* ---------- 存檔 ---------- */
+  const why = e => {
+    const c = e && e.code || '';
+    if (c === 'permission-denied') return '這個帳號不能修改這份紀錄，可能已經被移出名單，請找網站擁有者。';
+    if (c === 'resource-exhausted') return '今天的免費額度用完了，台灣時間下午 4 點（夏季下午 3 點）以後再試。';
+    if (c === 'unauthenticated') return '登入已經過期，請重新整理後再登入。';
+    if (c === 'invalid-argument') return '這筆資料的格式存不進去，請把備註縮短一點再試。';
+    return '沒有存成功，請檢查網路後再試一次。';
+  };
+  const write = (col, id, data) => Store.write(col, id, data);
+  const strip = o => { const { id, ...rest } = o; return JSON.parse(JSON.stringify(rest)); };
+  const save = (col, o) => write(col, o.id, strip(o));
+  const saveMany = (list, tick) => Store.writeMany(list.map(([col, id, o]) => [col, id, o && strip(o)]), tick); // [類別, 編號, 內容或 null]
+
+  /* ---------- 小工具 ---------- */
+  let toastTimer;
+  function toast(msg, act, fn) {
+    clearTimeout(toastTimer);
+    const t = $('toast'); t.textContent = msg; t.hidden = false;
+    if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => { t.hidden = true; fn(); }; t.append(b); }
+    toastTimer = setTimeout(() => { t.hidden = true; }, act ? 8000 : 3500);
+  }
+  const banner = m => { $('msg').hidden = !m; $('msg').firstElementChild.textContent = m || ''; };
+  function ask(title, text, yes) {
+    return new Promise(res => {
+      $('ask-t').textContent = title; $('ask-p').textContent = text; $('ask-yes').textContent = yes;
+      const d = $('ask'); let ok = false;
+      $('ask-yes').onclick = () => { ok = true; d.close(); }; $('ask-no').onclick = () => d.close();
+      d.onclose = () => res(ok); d.showModal();
+    });
+  }
+  const every = p => [+p.km && money(+p.km) + ' 公里', +p.months && p.months + ' 個月'].filter(Boolean).join('或 ');
+  const carOf = id => cars.find(c => c.id === id);
+  const active = () => cars.filter(c => !c.archived);
+  const scope = () => vid ? recs.filter(r => r.vid === vid) : recs.filter(r => carOf(r.vid));
+  const loaded = () => ready.vehicles && ready.records;
+
+  /* ---------- 頁首 ---------- */
+  function plateHtml(v) {
+    const s = v.plate || v.name;
+    return `<b class="${/[^\x00-\x7f]/.test(s) ? 'zh' : ''}">${esc(s)}${L.isEv(v) ? '<i>電動車</i>' : ''}</b>`;
+  }
+  function drawTop() {
+    const list = active(), sel = carOf(vid);
+    if (sel && sel.archived) list.push(sel);
+    $('plates').innerHTML = list.length ? (list.length > 1 ? `<button class="plate all" data-car="" aria-pressed="${!vid}"><b class="zh">全部</b><span>${list.length} 輛</span></button>` : '')
+      + list.map(v => `<button class="plate ${L.plateStyle(v)}" data-car="${esc(v.id)}" aria-pressed="${v.id === vid}">${plateHtml(v)}<span>${esc(v.name)}</span></button>`).join('') : '';
+    $('plates').hidden = !list.length;
+    $('dash').hidden = loaded() && list.length > 0 && view !== 'home'; // 其他頁把頁首縮小
+    if (!loaded()) { $('dash').innerHTML = '<p>讀取紀錄中…</p>'; return; }
+    if (!list.length) { $('dash').innerHTML = '<p style="font-size:20px;font-weight:600">先新增第一輛車，就能開始記錄。</p><button class="btn dark" data-do="car-new">新增車輛</button>'; return; }
+    let left = '';
+    if (sel) {
+      const s = String(L.odoNow(sel, recs)).split('.')[0].padStart(6, '0'); let lead = true;
+      left = `<div><span style="font-weight:600">目前里程</span><div class="odo n" aria-label="${L.odoNow(sel, recs)} 公里">${[...s].map((c, i) => { if (c !== '0' || i === s.length - 1) lead = false; return `<i class="${lead ? 'z' : ''}">${c}</i>`; }).join('')}<u>公里</u></div></div>`;
+    } else {
+      const m = L.today().slice(0, 7), n = L.sum(scope().filter(r => r.date.startsWith(m)), L.cost);
+      left = `<div><span style="font-weight:600">全部車輛本月花費</span><div class="big">${money(n)} <small>元</small></div></div>`;
+    }
+    $('dash').innerHTML = left + '<button class="btn dark" data-do="add">記一筆</button>';
+  }
+
+  /* ---------- 紀錄列 ---------- */
+  function title(r) {
+    const v = carOf(r.vid);
+    if (r.type === 'fuel' && r.grade === '電池月租') return r.grade;
+    if (r.type === 'fuel') return (v ? L.fuelName(v) : '加油') + (r.qty ? ' ' + dec(+r.qty, 2) + ' ' + (v ? L.unit(v) : '公升') : '') + (r.grade ? '（' + r.grade + '）' : '');
+    if (r.type === 'tax') return r.year + ' 年' + (L.TAXES[r.item] || '稅費');
+    return X.label(r) || L.TYPES[r.type];
+  }
+  /* 列表：標題是類別，小字是里程、店家、備註；三個都沒填才寫內容，免得分不出是哪一筆 */
+  const recRow = (r, withDate) => {
+    const v = carOf(r.vid), info = [L.num(r.odo) != null ? money(+r.odo) + ' 公里' : '', r.shop || r.company, r.note].filter(Boolean);
+    const sub = [withDate ? r.date : '', !vid && v ? v.name : '', ...(info.length ? info : [title(r)])].filter(Boolean);
+    return `<li><button class="row" data-rec="${esc(r.id)}"><strong>${r.type === 'fuel' && v ? L.fuelName(v) : L.TYPES[r.type]}</strong><span class="r n">${r.type === 'tax' && r.paid === false ? '未繳 ' : ''}${L.num(r.amount) == null ? '' : money(+r.amount) + ' 元'}</span><span class="sub">${esc(sub.join('，'))}</span></button></li>`;
+  };
+
+  /* ---------- 首頁 ---------- */
+  function drawHome() {
+    const many = recs.length >= L.REC_WARN;
+    $('home-note').hidden = !many;
+    if (many) $('home-note').innerHTML = `<h3>紀錄已經有 ${money(recs.length)} 筆</h3><p>建議到 Excel 頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快，也比較不會用完每天的免費額度。</p><a class="btn" href="#excel">去匯出 Excel</a>`;
+    const t = L.today(), list = (vid ? cars.filter(c => c.id === vid) : active()).flatMap(v => L.reminders(v, recs, t));
+    const rank = { over: 0, now: 1, later: 2 }; list.sort((a, b) => rank[a.state] - rank[b.state] || (a.sort < b.sort ? -1 : 1));
+    drawHome.list = list;
+    const urgent = list.filter(m => m.state !== 'later'), show = allDue ? list : list.slice(0, Math.max(urgent.length, 5));
+    const none = !urgent.length && list.length ? '<p style="margin-bottom:12px">目前沒有要馬上處理的事，接下來是這些：</p>' : '';
+    $('due').innerHTML = !cars.length ? '<div class="empty"><h3>這裡會列出快到期的事</h3><p>新增車輛並填出廠年月、發照日期後，網站會算出牌照稅、公路養管費、排氣定檢和驗車的時間。</p></div>'
+      : !list.length ? '<div class="empty"><h3>還沒有可以提醒的項目</h3><p>到「車輛」補上出廠年月、發照日期和保養週期，並記一次保養，就會開始計算。</p></div>'
+        : none + `<ul class="list">${show.map((m, i) => `<li><button class="row" data-due="${i}"><strong>${esc(m.title)}</strong><span class="tag ${m.state}">${esc(m.text)}</span><span class="sub">${esc([vid ? '' : carOf(m.vid).name, m.sub].filter(Boolean).join('，'))}</span></button></li>`).join('')}</ul>` + (list.length > show.length ? `<button class="btn" data-do="all-due" style="margin-top:14px">再看 ${list.length - show.length} 項</button>` : '');
+    const s = scope(), y = t.slice(0, 4), m = t.slice(0, 7);
+    $('spent').innerHTML = `<div class="pair"><div><div class="big">${money(L.sum(s.filter(r => r.date.startsWith(m)), L.cost))} <small>元</small></div><span class="mute">本月</span></div><div><div class="big">${money(L.sum(s.filter(r => r.date.startsWith(y)), L.cost))} <small>元</small></div><span class="mute">今年</span></div></div>`;
+    const last = [...s].sort(L.byDate).reverse().slice(0, 6);
+    $('recent').innerHTML = last.length ? `<ul class="list">${last.map(r => recRow(r, true)).join('')}</ul>` : '<p class="mute">還沒有紀錄。</p>';
+  }
+
+  /* ---------- 紀錄 ---------- */
+  function drawLog() {
+    const ys = [...new Set(scope().map(r => r.date.slice(0, 4)))].sort().reverse(), cur = $('f-year').value;
+    const html = '<option value="">全部年份</option>' + ys.map(y => `<option>${esc(y)}</option>`).join('');
+    if ($('f-year').dataset.h !== html) { $('f-year').innerHTML = html; $('f-year').dataset.h = html; $('f-year').value = ys.includes(cur) ? cur : ''; }
+    const q = $('q').value.trim().toLowerCase(), ty = $('f-type').value, y = $('f-year').value;
+    const list = scope().filter(r => (!ty || r.type === ty) && (!y || r.date.startsWith(y)) && (!q || [title(r), r.shop, r.note, r.company, ...(r.lines || []).map(l => l.item + ' ' + l.note), L.TYPES[r.type]].join(' ').toLowerCase().includes(q))).sort(L.byDate).reverse();
+    $('log-sum').textContent = list.length ? `共 ${list.length} 筆，花費 ${money(L.sum(list, L.cost))} 元` : '';
+    if (!list.length) { $('log-list').innerHTML = `<div class="empty"><h3>${scope().length ? '找不到符合的紀錄' : '還沒有紀錄'}</h3><p>${scope().length ? '換個關鍵字，或把類別、年份改回全部。' : '按「記一筆」，從下一次加油開始記。'}</p></div>`; return; }
+    let day = '', out = '';
+    for (const r of list.slice(0, shown)) {
+      const k = r.date;
+      if (k !== day) { out += (day ? '</ul>' : '') + `<div class="day n">${k.replace(/-/g, '/')}</div><ul class="list">`; day = k; }
+      out += recRow(r);
+    }
+    $('log-list').innerHTML = out + '</ul>' + (list.length > shown ? `<button class="btn" data-do="more" style="margin-top:16px">再顯示 ${Math.min(60, list.length - shown)} 筆</button>` : '');
+  }
+
+  /* ---------- 統計 ---------- */
+  function drawStats() {
+    const t = L.today(), y = +t.slice(0, 4), R = $('range').value;
+    let s = scope(), months;
+    if (R === '12') { months = L.lastMonths(t, 12); s = s.filter(r => r.date.slice(0, 7) >= months[0] && r.date.slice(0, 7) <= months[11]); }
+    else if (R !== 'all') { const yy = R === 'y0' ? y : y - 1; months = Array.from({ length: 12 }, (_, i) => yy + '-' + String(i + 1).padStart(2, '0')); s = s.filter(r => +r.date.slice(0, 4) === yy); }
+    if (!s.length) { $('stats').innerHTML = '<div class="empty"><h3>這段期間沒有紀錄</h3><p>換一段期間，或先記幾筆再回來看。</p></div>'; return; }
+    let keys = months, name = k => +k.slice(5) + '月', full = k => k.replace('-', ' 年 ') + ' 月';
+    if (!keys) { const a = [...new Set(s.map(r => r.date.slice(0, 4)))].sort(); keys = Array.from({ length: +a[a.length - 1] - +a[0] + 1 }, (_, i) => String(+a[0] + i)); name = k => k; full = k => k + ' 年'; }
+    const val = keys.map(k => L.sum(s.filter(r => r.date.startsWith(k)), L.cost)), max = Math.max(...val, 1), total = L.sum(s, L.cost);
+    const cat = Object.keys(L.TYPES).map(k => [L.TYPES[k], L.sum(s.filter(r => r.type === k), L.cost)]).filter(c => c[1] > 0).sort((a, b) => b[1] - a[1]);
+    const who = vid ? cars.filter(c => c.id === vid) : cars.filter(c => s.some(r => r.vid === c.id));
+    const rows = who.map(v => { const e = L.economy(v, s), p = L.perKm(v, s); return [v.name, money(L.sum(s.filter(r => r.vid === v.id), L.cost)), p ? money(p.km) : '', p ? dec(p.value, 2) : '', e.avg ? dec(e.avg) + ' ' + e.unit : '']; });
+    const step = keys.length > 8 && innerWidth < 600 ? 2 : 1;
+    $('stats').innerHTML = `
+      <div><h3>${R === 'all' ? '每年' : '每月'}花費</h3><div class="pair" style="margin:8px 0 6px"><div class="big">${money(total)} <small>元</small></div></div>
+        <p class="read" id="bar-read">點長條看金額</p>
+        <div class="bars">${keys.map((k, i) => `<button data-bar="${esc(full(k))}：${money(val[i])} 元" aria-label="${esc(full(k))} ${money(val[i])} 元"><i style="height:${val[i] ? Math.max(1, val[i] / max * 100) : 0}%"></i></button>`).join('')}</div>
+        <div class="xs">${keys.map((k, i) => `<span>${i % step ? '' : name(k)}</span>`).join('')}</div>
+        <details><summary>看數字表格</summary><div class="scroll"><table class="n"><tr><th>期間</th><th>花費（元）</th></tr>${keys.map((k, i) => `<tr><td>${full(k)}</td><td>${money(val[i])}</td></tr>`).join('')}</table></div></details></div>
+      <div><h3 style="margin-bottom:12px">花在哪裡</h3><div class="hb">${cat.map(c => `<span>${c[0]}</span><i style="width:${c[1] / cat[0][1] * 100}%"></i><b class="n">${money(c[1])} 元，${c[1] / total < .01 ? '不到 1' : Math.round(c[1] / total * 100)}%</b>`).join('')}</div></div>
+      <div id="eco"></div>
+      <div><h3 style="margin-bottom:8px">每輛車的成本</h3><div class="scroll"><table class="n"><tr><th>車輛</th><th>花費（元）</th><th>里程（公里）</th><th>每公里（元）</th><th>平均油耗</th></tr>${rows.map(r => '<tr>' + r.map(c => `<td>${esc(c || '資料不足')}</td>`).join('') + '</tr>').join('')}</table></div>
+        <p class="small mute" style="margin-top:8px">里程用這段期間第一筆和最後一筆的差距計算；油耗用兩次加滿之間的里程計算。</p></div>`;
+    drawEco(s);
+  }
+  function drawEco(s) {
+    const box = $('eco'), v = carOf(vid) || (active().length === 1 ? active()[0] : null);
+    if (!box) return;
+    if (!v) { box.innerHTML = '<h3>油耗變化</h3><p class="mute">在上方選一輛車，就會畫出油耗變化。</p>'; return; }
+    const e = L.economy(v, s), p = e.list;
+    if (p.length < 2) { box.innerHTML = '<h3>油耗變化</h3><p class="mute">至少要有三次加滿並填里程的紀錄，才畫得出變化。</p>'; return; }
+    box.innerHTML = `<h3>${L.isEv(v) ? '電耗' : '油耗'}變化</h3><p class="read" id="eco-read">平均 ${dec(e.avg)} ${e.unit}</p><svg role="img" aria-label="油耗折線圖，平均 ${dec(e.avg)} ${e.unit}"></svg><details><summary>看數字表格</summary><div class="scroll"><table class="n"><tr><th>日期</th><th>里程（公里）</th><th>${L.unit(v)}</th><th>${e.unit}</th></tr>${p.map(x => `<tr><td>${x.date}</td><td>${money(x.km)}</td><td>${dec(x.qty, 2)}</td><td>${dec(x.value)}</td></tr>`).join('')}</table></div></details>`;
+    const svg = box.querySelector('svg'), W = svg.clientWidth || 600, H = 210, l = 40, r = 14, top = 12, b = 26;
+    let lo = Math.min(...p.map(x => x.value)), hi = Math.max(...p.map(x => x.value)); const padd = Math.max((hi - lo) * .15, hi * .03); lo = Math.max(0, lo - padd); hi += padd;
+    const t0 = p[0].date, span = Math.max(1, L.diffDays(t0, p[p.length - 1].date)), X_ = x => l + L.diffDays(t0, x.date) / span * (W - l - r), Y = n => top + (hi - n) / (hi - lo) * (H - top - b);
+    svg.innerHTML = [0, .5, 1].map(k => { const n = lo + (hi - lo) * k; return `<line x1="${l}" x2="${W - r}" y1="${Y(n)}" y2="${Y(n)}" stroke="var(--line)"/><text x="${l - 6}" y="${Y(n) + 4}" text-anchor="end">${dec(n)}</text>`; }).join('')
+      + `<path d="M${p.map(x => X_(x).toFixed(1) + ' ' + Y(x.value).toFixed(1)).join('L')}" fill="none" stroke="light-dark(#d95b00,#f07f35)" stroke-width="2"/>`
+      + (p.length < 40 ? p.map(x => `<circle cx="${X_(x)}" cy="${Y(x.value)}" r="4" fill="light-dark(#d95b00,#f07f35)" stroke="var(--bg)" stroke-width="2"/>`).join('') : '')
+      + `<text x="${l}" y="${H - 6}">${t0.replace(/-/g, '/')}</text><text x="${W - r}" y="${H - 6}" text-anchor="end">${p[p.length - 1].date.replace(/-/g, '/')}</text><circle id="eco-dot" r="6" fill="var(--ink)" stroke="var(--bg)" stroke-width="2" visibility="hidden"/>`;
+    svg.onpointermove = svg.onpointerdown = ev => {
+      const px = ev.clientX - svg.getBoundingClientRect().left, x = p.reduce((a, c) => Math.abs(X_(c) - px) < Math.abs(X_(a) - px) ? c : a), d = $('eco-dot');
+      d.setAttribute('cx', X_(x)); d.setAttribute('cy', Y(x.value)); d.setAttribute('visibility', 'visible');
+      $('eco-read').textContent = `${x.date}：${dec(x.value)} ${e.unit}（${money(x.km)} 公里，${dec(x.qty, 2)} ${L.unit(v)}）`;
+    };
+  }
+
+  /* ---------- 車輛 ---------- */
+  function planHtml(v, t) {
+    const all = L.planStatus(v, recs, t), on = all.filter(p => p.last), off = all.filter(p => !p.last);
+    return (on.length ? `<div class="plans">${on.map(p => `<div><div style="display:flex;justify-content:space-between;gap:10px"><strong>${esc(p.item)}</strong><span class="small mute">${every(p) || '沒設週期'}</span></div>${p.state ? `<div class="meter" style="margin:5px 0"><i class="${p.state}" style="width:${Math.min(100, p.used * 100)}%"></i></div>` : ''}<span class="small mute">已用 ${[p.run != null ? money(p.run) + ' 公里' : '', p.days >= 0 ? p.days + ' 天' : ''].filter(Boolean).join('、')}（${p.last.date} 更換）</span></div>`).join('')}</div>` : '')
+      + (off.length ? `<p class="small mute">還沒記過，記一次後開始追蹤：${esc(off.map(p => p.item).join('、'))}</p>` : '');
+  }
+  function drawCars() {
+    const t = L.today(), over = cars.length >= L.CAR_MAX;
+    document.querySelector('#v-cars .head [data-do=car-new]').disabled = over;
+    $('cars-full').hidden = !over; $('cars-full').textContent = over ? full() : '';
+    $('cars').innerHTML = cars.length ? [...cars].sort((a, b) => !!a.archived - !!b.archived).map(v => {
+      const facts = [L.KIND[v.kind] + '，' + L.POWER[v.power] + (v.cc ? '，' + v.cc + 'cc' : ''), v.made ? '出廠 ' + v.made : '', v.reg ? '發照 ' + v.reg : '', money(L.odoNow(v, recs)) + ' 公里'].filter(Boolean);
+      const miss = !v.made || !v.reg;
+      return `<article class="car"><div class="head" style="margin:0"><div><h3>${esc(v.name)}${v.plate ? '　<span class="n">' + esc(v.plate) + '</span>' : ''}${v.archived ? '（已停用）' : ''}</h3><div class="facts mute">${facts.map(f => `<span>${esc(f)}</span>`).join('')}</div></div><button class="btn" data-edit="${esc(v.id)}">修改</button></div>
+        ${miss && !v.archived ? '<p class="hint warn">還沒填出廠年月或發照日期，驗車和排氣定檢不會提醒。</p>' : ''}
+        ${planHtml(v, t)}</article>`;
+    }).join('') : '<div class="empty"><h3>還沒有車輛</h3><p>每輛車分開記錄，提醒也會照車種和車齡計算。</p><button class="btn main" data-do="car-new">新增車輛</button></div>';
+  }
+
+  /* ---------- 匯出頁 ---------- */
+  function drawExcel() {
+    const h = '<option value="">全部車輛</option>' + cars.map(v => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');
+    if ($('x-car').dataset.h !== h) { const c = $('x-car').value; $('x-car').innerHTML = h; $('x-car').dataset.h = h; $('x-car').value = carOf(c) ? c : ''; }
+    $('x-go').disabled = !loaded() || !cars.length;
+  }
+
+  const DRAW = { home: drawHome, log: drawLog, stats: drawStats, cars: drawCars, excel: drawExcel };
+  function draw() {
+    if (loaded() && vid && !carOf(vid)) vid = '';
+    if (loaded() && !vid && active().length === 1) vid = active()[0].id;
+    drawTop();
+    for (const v of VIEWS) $('v-' + v).hidden = v !== view || !loaded();
+    document.querySelectorAll('nav a').forEach(a => a.hash === '#' + view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+    if (loaded()) DRAW[view]();
+  }
+  function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'home'; shown = 60; draw(); }
+
+  /* ---------- 記一筆 ---------- */
+  const inp = (id, label, val, attr = '', hint = '') => `<label>${label}<input id="${id}" value="${esc(val ?? '')}" ${attr}>${hint}</label>`;
+  const NUM = 'type="number" inputmode="decimal" min="0" step="any"';
+  const chips = (key, list, on, multi) => `<div class="chips" data-chips="${key}" ${multi ? 'data-multi' : ''}>${list.map(o => { const [k, n] = Array.isArray(o) ? o : [o, o]; return `<button type="button" data-v="${esc(k)}" aria-pressed="${multi ? (on || []).includes(k) : on === k}">${esc(n)}</button>`; }).join('')}</div>`;
+
+  function openRec(r) {
+    form = { date: L.today(), full: true, gap: false, paid: true, ...r, isNew: !r.id };
+    if (!form.vid) form.vid = vid || (carOf(mem.get('lastCar')) && !carOf(mem.get('lastCar')).archived ? mem.get('lastCar') : active()[0].id);
+    if (!form.type) form.type = 'fuel';
+    if (form.isNew) recall();
+    drawForm(); $('rec').showModal();
+  }
+  /* 帶入同一輛車、同一類上次的店家和油品 */
+  function recall() {
+    const last = recs.filter(r => r.vid === form.vid && r.type === form.type).sort(L.byDate).pop(), v = carOf(form.vid);
+    if (form.type !== 'insurance' && form.type !== 'tax' && !form.shop) form.shop = last && form.type !== 'other' ? last.shop || '' : '';
+    if (form.type === 'fuel') { const g = L.GRADES[L.isEv(v) ? 'ev' : 'fuel']; form.grade = last && g.includes(last.grade) ? last.grade : v.power === 'diesel' ? '柴油' : g[L.isEv(v) ? 0 : 1]; }
+    if (form.type === 'insurance') { form.company = form.company || (last && last.company) || ''; form.start = form.start || form.date; form.end = form.end || L.addMonths(form.start, 12); }
+    if (form.type === 'tax') { form.year = form.year || +form.date.slice(0, 4); form.item = L.TAXES[form.item] ? form.item : v.kind === 'moto' && +v.cc <= 150 || +form.date.slice(5, 7) > 5 ? 'road' : 'plate'; }
+    if (form.type === 'other' && !L.OTHERS.includes(form.item)) form.item = '停車';
+  }
+  /* ---------- 保養明細 ----------
+     form.lines 已加入的項目；form.draft 正在填的那一項（at＝修改第幾項，null＝新增）；form.auto＝總金額照項目加總 */
+  const CUSTOM = '*custom', TRACK = '*track'; // 其他（不追蹤）、新的自訂追蹤項目
+  const tidy = s => String(s || '').trim().replace(/[、,，:：;；]/g, ' '); // 這些符號在 Excel 用來分隔
+  const blank = () => ({ at: null, pick: '', name: '', km: '', months: '', amount: '', note: '' });
+  const toDraft = (l, at) => ({ at, pick: l.custom ? CUSTOM : l.item, name: l.custom ? l.item : '', amount: l.amount ?? '', note: l.note || '' });
+  function initLines() {
+    const f = form; if (f.lines && f.draft !== undefined) return;
+    f.lines = f.isNew ? [] : L.fixLines(L.linesOf(f, carOf(f.vid)), L.serviceItems(carOf(f.vid)));
+    f.draft = f.lines.length ? null : { ...blank(), pick: (f.items || [])[0] || '' };
+    const s = L.lineSum(f.lines); f.auto = L.num(f.amount) == null || s === +f.amount;
+    if (f.auto) f.amount = s ?? '';
+  }
+  const draftLine = d => L.cleanLine({ item: d.pick === CUSTOM ? d.name : d.pick === TRACK ? tidy(d.name) : d.pick, amount: d.amount, note: d.note, custom: d.pick === CUSTOM });
+  /* 連同正在填的那一項一起算，畫面上的總金額就是會存進去的數字 */
+  function linesNow() {
+    const f = form, a = f.lines.map(l => ({ ...l })), d = f.draft;
+    if (d) { const l = draftLine(d); if (d.at == null) a.push(l); else a[d.at] = l; }
+    return a;
+  }
+  /* 把正在填的那一項收進清單；回傳錯誤文字，沒問題回傳空字串 */
+  function commit(need) {
+    const f = form, d = f.draft; if (!d) return '';
+    const l = draftLine(d);
+    if (!l.item) {
+      if (!need && d.at == null && !d.pick && l.amount == null && !l.note) { f.draft = null; return ''; }
+      return d.pick ? '請填項目名稱。' : '請先選擇保養項目。';
+    }
+    if (d.amount !== '' && !(l.amount >= 0)) return '項目金額請填 0 以上的數字。';
+    if (d.pick === TRACK) {
+      const v = carOf(f.vid);
+      if (l.item === L.LABOR || tracks(f, v).some(p => p.item === l.item)) return `「${l.item}」已經在選單裡，直接選它就好。`;
+      if (slots(f, v) < 1) return `這輛車的自訂追蹤項目已經有 ${L.CUSTOM_MAX} 個。`;
+      f.newPlans = [...(f.newPlans || []), { item: l.item, km: Math.max(0, L.num(d.km) || 0), months: Math.max(0, Math.round(L.num(d.months) || 0)) }];
+    }
+    if (d.at == null) f.lines.push(l); else f.lines[d.at] = l;
+    f.draft = null; return '';
+  }
+  const lineErr = m => { const e = $('line-err') || $('rec-err'); e.textContent = m; e.scrollIntoView({ block: 'nearest' }); };
+  function lineDo(act, i) {
+    readForm(); const f = form;
+    if (act === 'save') { const m = commit(true); if (m) return lineErr(m); }
+    else if (act === 'cancel') f.draft = null;
+    else if (act === 'del') { f.lines.splice(f.draft.at, 1); f.draft = f.lines.length ? null : blank(); }
+    else { const m = commit(false); if (m) return lineErr(m); f.draft = act === 'edit' ? toDraft(f.lines[i], i) : blank(); }
+    total(); drawForm();
+    const to = f.draft ? $('l-item') : $('rec-b').querySelector('[data-line=add]'); if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' }); }
+  }
+  function total() { const f = form; if (f.type === 'service' && f.auto) { f.amount = L.lineSum(linesNow()) ?? ''; if ($('r-amount')) $('r-amount').value = f.amount; } }
+  /* 追蹤項目＝這輛車的項目＋這次剛加、還沒存到車輛的 */
+  const tracks = (f, v) => { const a = L.plansOf(v); return [...a, ...(f.newPlans || []).filter(p => !a.some(q => q.item === p.item))]; };
+  const slots = (f, v) => L.CUSTOM_MAX - (tracks(f, v).length - L.presetPlans(v).length);
+  function lineBox(f, v) {
+    const d = f.draft, all = tracks(f, v), n = L.presetPlans(v).length, names = all.slice(0, n).map(p => p.item), mine = all.slice(n).map(p => p.item), left = slots(f, v);
+    if (d && d.pick && ![CUSTOM, TRACK, L.LABOR, ...names, ...mine].includes(d.pick)) mine.push(d.pick);
+    const opt = (k, t = k) => `<option value="${esc(k)}" ${d.pick === k ? 'selected' : ''}>${esc(t)}</option>`, group = (t, a) => a ? `<optgroup label="${t}">${a}</optgroup>` : '';
+    const editor = () => {
+      const p = all.find(x => x.item === d.pick), own = d.pick === CUSTOM || d.pick === TRACK;
+      const hint = d.pick === CUSTOM ? '只做紀錄，不追蹤里程和期限。' : d.pick === TRACK ? '里程和月數先到的先提醒。只想看用了多久，可以都不填。' : p ? every(p) ? `每 ${every(p)}提醒一次。` : '沒設週期，會顯示用了多久。' : '';
+      return `<li class="draft" data-draft><label>項目<select id="l-item"><option value="">選擇項目</option>${group('追蹤項目', names.map(k => opt(k)).join(''))}${group('自訂追蹤項目', mine.map(k => opt(k)).join('') + (left > 0 || d.pick === TRACK ? opt(TRACK, `＋ 自訂追蹤項目（還能加 ${left} 個）`) : ''))}${group('不追蹤', opt(L.LABOR) + opt(CUSTOM, '其他'))}</select></label>
+        <button type="button" class="link small" data-line="manage">改名或刪除自訂追蹤項目</button>
+        ${own ? inp('l-name', '項目名稱', d.name, 'maxlength="20" autocomplete="off"') : ''}${d.pick === TRACK ? `<div class="g2">${inp('l-km', '每幾公里提醒', d.km, NUM)}${inp('l-months', '每幾個月提醒', d.months, NUM)}</div>` : ''}${hint ? `<p class="hint">${hint}</p>` : ''}
+        <div class="g2">${inp('l-amount', '金額（元）', d.amount, NUM)}${inp('l-note', '備註', d.note, 'autocomplete="off"')}</div><p class="hint warn" id="line-err" role="alert"></p>
+        <div class="acts">${d.at != null ? '<button type="button" class="btn bad" data-line="del">刪除</button>' : ''}${f.lines.length ? '<button type="button" class="btn" data-line="cancel">取消</button>' : ''}<button type="button" class="btn keep" data-line="save">儲存這一項</button></div></li>`;
+    };
+    const row = (l, i) => d && d.at === i ? editor() : `<li class="line"><div><strong>${esc(l.item)}</strong>${l.note ? `<span class="small mute">${esc(l.note)}</span>` : ''}</div><span class="n">${l.amount == null ? '' : money(l.amount) + ' 元'}</span><button type="button" class="btn" data-line="edit" data-i="${i}" aria-label="修改${esc(l.item)}">修改</button></li>`;
+    return `<div class="f">保養維修項目<ol class="list items">${f.lines.map(row).join('')}${d && d.at == null ? editor() : ''}</ol>${d ? '' : '<button type="button" class="btn" data-line="add">＋ 新增一項</button>'}</div>`;
+  }
+
+  function drawForm() {
+    if (form.type === 'service') { initLines(); total(); }
+    const f = form, v = carOf(f.vid), shops = [...new Set(recs.filter(r => r.type === f.type).map(r => r.shop).filter(Boolean))].slice(0, 30);
+    const odo = f.type === 'insurance' || f.type === 'tax' ? '' : inp('r-odo', '里程（公里）', f.odo, NUM, `<span class="hint" id="odo-hint"></span>`);
+    const amount = inp('r-amount', '金額（元）', f.amount, NUM, '<span class="hint" id="amt-hint"></span>');
+    const shop = n => `<label>${n}<input id="r-shop" list="shops" value="${esc(f.shop)}" autocomplete="off"><datalist id="shops">${shops.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>`;
+    const monthly = f.type === 'fuel' && f.grade === '電池月租';
+    const body = {
+      fuel: () => `<div class="f">${L.isEv(v) ? '充電方式' : '油品'}${chips('grade', L.GRADES[L.isEv(v) ? 'ev' : 'fuel'], f.grade)}</div><div class="g2">${amount}${monthly ? '' : inp('r-qty', L.isEv(v) ? '充電量（度）' : '公升數', f.qty, NUM)}</div>${odo}
+        ${monthly ? '' : `<div><label class="c"><input type="checkbox" id="r-full" ${f.full ? 'checked' : ''}>${L.isEv(v) ? '這次充滿' : '這次加滿'}</label><label class="c"><input type="checkbox" id="r-gap" ${f.gap ? 'checked' : ''}>上一次忘了記，油耗從這次重新算</label></div>`}${shop(L.isEv(v) ? '充電站' : '加油站')}`,
+      service: () => `${lineBox(f, v)}<div>${inp('r-amount', '總金額（元）', f.amount, NUM)}<p class="hint" id="sum-hint" style="margin-top:5px"></p></div>${odo}${shop('店家')}`,
+      insurance: () => `<div class="f">險種（可複選）${chips('items', [...new Set([...L.INS, ...(f.items || [])])], f.items, true)}</div>${inp('r-company', '保險公司', f.company)}<div class="g2">${inp('r-start', '保險起日', f.start, 'type="date"')}${inp('r-end', '保險迄日', f.end, 'type="date"')}</div>${amount}`,
+      tax: () => `<div class="f">項目${chips('item', Object.entries(L.TAXES), f.item)}</div><div class="g2">${inp('r-year', '年度（西元）', f.year, 'type="number" inputmode="numeric" min="1990" max="2100"')}${amount}</div><label class="c"><input type="checkbox" id="r-paid" ${f.paid !== false ? 'checked' : ''}>已經繳了</label>`,
+      other: () => `<div class="f">項目${chips('item', L.OTHERS, f.item)}</div>${amount}${odo}${shop('地點或店家')}`
+    }[f.type]();
+    $('rec-t').textContent = f.isNew ? '記一筆' : '修改紀錄';
+    $('rec-del').hidden = f.isNew;
+    $('rec-save').textContent = f.isNew ? f.type === 'service' ? '儲存整筆' : '儲存' : '儲存修改';
+    $('rec-b').innerHTML = `<div class="seg" data-seg>${Object.entries(L.TYPES).map(([k, n]) => `<button type="button" data-type="${k}" aria-pressed="${k === f.type}">${k === 'fuel' ? L.fuelName(v) : n}</button>`).join('')}</div>
+      <div class="g2"><label>車輛<select id="r-vid">${cars.filter(c => !c.archived || c.id === f.vid).map(c => `<option value="${esc(c.id)}" ${c.id === f.vid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>${inp('r-date', f.type === 'insurance' || f.type === 'tax' ? '繳費日期' : '日期', f.date, 'type="date"')}</div>
+      ${body}<label>備註<textarea id="r-note">${esc(f.note)}</textarea></label><p class="hint warn" id="rec-err" role="alert"></p>`;
+    hints();
+  }
+  function readForm() {
+    if (!form) return null;
+    for (const k of ['vid', 'date', 'odo', 'amount', 'qty', 'shop', 'company', 'start', 'end', 'year', 'note']) { const e = $('r-' + k); if (e && $('rec-b').contains(e)) form[k] = e.value; }
+    for (const k of ['full', 'gap', 'paid']) { const e = $('r-' + k); if (e) form[k] = e.checked; }
+    if (form.draft && $('l-item')) { form.draft.pick = $('l-item').value; for (const k of ['name', 'km', 'months']) if ($('l-' + k)) form.draft[k] = $('l-' + k).value; form.draft.amount = $('l-amount').value; form.draft.note = $('l-note').value; }
+    return form;
+  }
+  function hints() {
+    readForm(); const f = form, v = carOf(f.vid);
+    if ($('odo-hint')) {
+      const bad = L.odoCheck({ ...f, id: f.id || '' }, recs), now = L.odoNow(v, recs.filter(r => r.id !== f.id));
+      $('odo-hint').textContent = bad ? bad + '，請再確認' : f.odo ? '' : now ? '目前記到 ' + money(now) : '';
+      $('odo-hint').classList.toggle('warn', !!bad);
+    }
+    if ($('sum-hint')) {
+      const s = L.lineSum(linesNow()), gap = !f.auto && s != null && L.num(f.amount) !== s;
+      $('sum-hint').innerHTML = f.auto ? '自動加總上面的項目，有折扣可以直接改。' : gap ? `項目合計 ${money(s)} 元，和總金額不同。 <button type="button" class="link" data-line="auto">改用項目合計</button>` : '';
+    }
+    if ($('amt-hint')) $('amt-hint').textContent = f.type === 'fuel' && f.amount > 0 && f.qty > 0 ? `每${L.unit(v)} ${dec(f.amount / f.qty, 2)} 元` : '';
+  }
+  async function saveRec() {
+    if (readForm().type === 'service') {
+      const m = commit(false); if (m) return lineErr(m);
+      if (!form.lines.length) { form.draft = blank(); drawForm(); return lineErr('請至少新增一個保養項目。'); }
+      total(); drawForm();
+    }
+    const f = form, n = k => { const x = L.num(f[k]); return x != null && x >= 0 ? x : null; };
+    const r = { id: f.id || X.newId('r'), vid: f.vid, type: f.type, date: f.date, amount: n('amount'), note: (f.note || '').trim(), created: f.created || Date.now(), updated: Date.now() };
+    const err = m => { $('rec-err').textContent = m; $('rec-err').scrollIntoView({ block: 'nearest' }); };
+    if (!L.isDate(r.date)) return err('請填日期。');
+    if (!['insurance', 'tax'].includes(r.type)) { r.odo = n('odo'); r.shop = (f.shop || '').trim(); }
+    if (r.type === 'fuel') { r.grade = f.grade; const m = f.grade === '電池月租'; r.qty = m ? null : n('qty'); r.full = !m && f.full; r.gap = !m && f.gap; if (r.amount == null && r.qty == null) return err('請填金額或' + (L.isEv(carOf(f.vid)) ? '充電量' : '公升數') + '。'); }
+    if (r.type === 'service') { r.lines = f.lines.map(L.cleanLine); r.items = L.itemsOf(r.lines); }
+    if (r.type === 'insurance') { Object.assign(r, { items: f.items || [], company: (f.company || '').trim(), start: f.start || '', end: f.end || '' }); if (!r.items.length) return err('請至少選一個險種。'); if (!L.isDate(r.end)) return err('請填保險迄日，才能提醒續保。'); if (r.start && r.start > r.end) return err('保險迄日比起日早，請再確認。'); }
+    if (r.type === 'tax') { r.item = f.item; r.year = n('year'); r.paid = f.paid !== false; if (!(r.year >= 1990 && r.year <= 2100)) return err('年度請填西元年，例如 2026。'); }
+    if (r.type === 'other') r.item = f.item;
+    $('rec-save').disabled = true;
+    try {
+      const v = carOf(r.vid), add = r.lines ? tracks(f, v).slice(L.plansOf(v).length).filter(p => r.lines.some(l => !l.custom && l.item === p.item)) : [];
+      if (add.length && L.customsOf(v).length + add.length > L.CUSTOM_MAX) throw { full: true };
+      if (add.length) await save('vehicles', { ...v, plans: [...L.plansOf(v), ...add], updated: Date.now() });
+      await save('records', r); form = null; $('rec').close(); mem.set('lastCar', r.vid); toast('已儲存：' + title(r));
+    } catch (e) { err(e && e.full ? `這輛車的自訂追蹤項目超過 ${L.CUSTOM_MAX} 個，請把多的改成「其他」。` : why(e)); }
+    $('rec-save').disabled = false;
+  }
+  async function delRec() {
+    const r = recs.find(x => x.id === form.id); if (!r) return;
+    try { await write('records', r.id, null); form = null; $('rec').close(); toast('已刪除：' + title(r), '復原', () => save('records', r).catch(e => toast(why(e)))); }
+    catch (e) { $('rec-err').textContent = why(e); }
+  }
+
+  /* ---------- 車輛表單 ---------- */
+  const full = () => `每個人最多 ${L.CAR_MAX} 輛車，停用的車也算在內。刪除不要的車才會空出名額。`;
+  function openCar(v, toMine) {
+    if (!v && cars.length >= L.CAR_MAX) { toast(full()); return; }
+    carForm = v ? JSON.parse(JSON.stringify(v)) : { name: '', plate: '', kind: 'moto', power: 'gas', cc: '', made: '', reg: '', insp: '', odo0: '', mute: [], plans: [], isNew: true };
+    splitPlans(carForm);
+    drawCarForm(); $('car').showModal();
+    if (toMine) $('c-mine').scrollIntoView({ block: 'start' });
+  }
+  /* over＝和預設值不同的內建項目，customs＝自訂追蹤項目。換車種時沒改過的會跟著換成新車種的預設值 */
+  function splitPlans(f) {
+    const base = L.presetPlans(f); f.over = {};
+    for (const p of L.plansOf(f)) { const b = base.find(x => x.item === p.item); if (b && (b.km !== p.km || b.months !== p.months)) f.over[p.item] = p; }
+    f.customs = L.customsOf(f).map(p => ({ ...p, was: p.item })); f.gone = []; // was＝存在車輛裡的名稱；gone＝按了刪除、還沒存
+  }
+  function drawCarForm() {
+    const f = carForm; f.base = L.presetPlans(f);
+    const plans = f.base.map(b => f.over[b.item] || b), mine = [...f.customs, ...Array(Math.max(0, L.CUSTOM_MAX - f.customs.length)).fill({ item: '', km: '', months: '' })];
+    const K = { tax: '牌照稅、公路養管費', emission: '機車排氣定檢', inspect: '定期驗車', insurance: '保險到期', service: '保養週期' };
+    const inspects = f.kind === 'car' || L.isHeavy(f), emits = f.kind === 'moto' && f.power !== 'ev';
+    $('car-t').textContent = f.isNew ? '新增車輛' : '修改車輛'; $('car-del').hidden = !!f.isNew;
+    $('car-b').innerHTML = `<div class="g2">${inp('c-name', '名稱', f.name, 'placeholder="例如：通勤機車" maxlength="20"')}${inp('c-plate', '車牌', f.plate, 'maxlength="10" autocapitalize="characters" autocomplete="off"')}</div>
+      <div class="g2"><div class="f">車種${chips('kind', Object.entries(L.KIND), f.kind)}</div>${f.power === 'ev' ? '<div></div>' : inp('c-cc', '排氣量（cc）', f.cc, 'type="number" inputmode="numeric" min="0"')}</div>
+      <div class="f">動力${chips('power', Object.entries(L.POWER), f.power)}</div>
+      <div class="g2">${inp('c-made', '出廠年月', f.made, 'type="month" placeholder="2020-05"')}${inp('c-reg', '發照日期', f.reg, 'type="date"')}</div><p class="hint">兩個日期都在行照上，用來計算${inspects ? '驗車' : ''}${inspects && emits ? '和' : ''}${emits ? '排氣定檢' : ''}${inspects || emits ? '時間' : '領牌年度'}。</p>
+      ${inspects ? inp('c-insp', '下次指定檢驗日（選填）', f.insp, 'type="date"', '<span class="hint">行照上的日期和網站算的不同時才填。</span>') : ''}
+      ${inp('c-odo0', '開始記錄時的里程（公里）', f.odo0, NUM)}
+      <div class="f">保養週期<span class="hint">先放常見的參考值，請照你的車主手冊修改。里程和月數先到的先提醒，填 0 就不看。</span>
+        <div class="plan small mute"><span>項目</span><span>公里</span><span>月</span></div>
+        ${plans.map((p, i) => `<div class="plan" data-base="${esc(p.item)}"><span>${esc(p.item)}</span><input aria-label="${esc(p.item)}，公里" id="p-k${i}" ${NUM} value="${esc(p.km)}"><input aria-label="${esc(p.item)}，月" id="p-m${i}" ${NUM} value="${esc(p.months)}"></div>`).join('')}</div>
+      <div class="f" id="c-mine">自訂追蹤項目<span class="hint">最多 ${L.CUSTOM_MAX} 個，填名稱就會出現在保養維修的選單。改名時舊紀錄一起改；刪除後舊紀錄的這一項改成「其他」，名稱和金額都留著。</span>
+        <div class="plan small mute"><span>項目</span><span>公里</span><span>月</span></div>
+        ${mine.map((p, i) => {
+          const name = !p.was || p.edit ? `<input aria-label="${p.was ? '「' + esc(p.was) + '」的新名稱' : '新增自訂項目'}" id="m-i${i}" maxlength="20" placeholder="${p.was ? esc(p.was) : '新增自訂項目'}" value="${esc(p.item)}">` : `<strong>${esc(p.item)}</strong>`;
+          const acts = !p.was ? '' : `<span class="small">${p.edit ? `<button type="button" class="link" data-mine-do="back" data-i="${i}">不改名</button>` : `<button type="button" class="link" data-mine-do="rename" data-i="${i}" aria-label="改名${esc(p.item)}">改名</button>`}　<button type="button" class="link" data-mine-do="del" data-i="${i}" aria-label="刪除${esc(p.was)}">刪除</button></span>`;
+          return `<div class="plan" data-mine="${i}"><div class="mine">${name}${acts}</div><input aria-label="自訂項目 ${i + 1}，公里" id="m-k${i}" ${NUM} value="${esc(p.km)}"><input aria-label="自訂項目 ${i + 1}，月" id="m-m${i}" ${NUM} value="${esc(p.months)}"></div>`;
+        }).join('')}
+        ${f.gone.length ? `<p class="hint warn">按「儲存車輛」後刪除：${f.gone.map((g, i) => `${esc(g.was)} <button type="button" class="link" data-mine-do="undo" data-i="${i}" aria-label="不刪除${esc(g.was)}">不刪除</button>`).join('　')}</p>` : ''}</div>
+      <div class="f">要顯示的提醒${Object.entries(K).filter(([k]) => (k !== 'emission' || emits) && (k !== 'inspect' || inspects)).map(([k, n]) => `<label class="c"><input type="checkbox" data-mute="${k}" ${(f.mute || []).includes(k) ? '' : 'checked'}>${n}</label>`).join('')}</div>
+      ${f.isNew ? '' : `<label class="c"><input type="checkbox" id="c-arch" ${f.archived ? 'checked' : ''}>已賣掉或報廢，保留紀錄但不再提醒</label>`}<p class="hint warn" id="car-err" role="alert"></p>`;
+  }
+  function readCar() {
+    const f = carForm; if (!f) return null;
+    for (const k of ['name', 'plate', 'cc', 'made', 'reg', 'insp', 'odo0']) { const e = $('c-' + k); if (e) f[k] = e.value; }
+    if ($('c-arch')) f.archived = $('c-arch').checked;
+    const seen = [...document.querySelectorAll('[data-mute]')];
+    f.mute = [...(f.mute || []).filter(k => !seen.some(e => e.dataset.mute === k)), ...seen.filter(e => !e.checked).map(e => e.dataset.mute)];
+    const nn = x => Math.max(0, L.num(x) || 0);
+    for (const d of document.querySelectorAll('[data-base]')) {
+      const [a, b] = d.querySelectorAll('input'), p = { item: d.dataset.base, km: nn(a.value), months: Math.round(nn(b.value)) }, was = f.base.find(x => x.item === p.item);
+      if (was.km === p.km && was.months === p.months) delete f.over[p.item]; else f.over[p.item] = p;
+    }
+    f.customs = [...document.querySelectorAll('[data-mine]')].map(d => {
+      const i = +d.dataset.mine, p = f.customs[i] || {}, a = $('m-i' + i), b = $('m-k' + i), c = $('m-m' + i);
+      return { ...p, item: a ? tidy(a.value) : p.item, km: b.value === '' ? '' : nn(b.value), months: c.value === '' ? '' : Math.round(nn(c.value)) };
+    });
+    return f;
+  }
+  async function saveCar() {
+    const f = readCar(), err = m => { $('car-err').textContent = m; $('car-err').scrollIntoView({ block: 'nearest' }); };
+    const name = f.name.trim() || f.plate.trim();
+    if (!name) return err('請填名稱或車牌。');
+    if (cars.some(c => c.name === name && c.id !== f.id)) return err('已經有同名的車輛，請換個名稱。');
+    if (f.made && !/^\d{4}-(0[1-9]|1[0-2])$/.test(f.made)) return err('出廠年月請用 2020-05 這種格式。');
+    if (f.made && f.reg && f.reg.slice(0, 7) < f.made) return err('發照日期比出廠年月早，請再確認。');
+    const base = L.presetPlans(f), mine = f.customs.filter(p => p.item).map(p => ({ item: p.item, km: +p.km || 0, months: +p.months || 0 }));
+    const twice = mine.find((p, i) => p.item === L.LABOR || base.some(b => b.item === p.item) || mine.findIndex(q => q.item === p.item) !== i);
+    if (twice) return err(`自訂追蹤項目「${twice.item}」重複了，請換個名稱。`);
+    const now = Date.now();
+    const v = { id: f.id || X.newId('v'), name, plate: f.plate.trim().toUpperCase(), kind: f.kind, power: f.power, cc: f.power === 'ev' ? null : L.num(f.cc), made: f.made || '', reg: f.reg || '', insp: (f.kind === 'car' || L.isHeavy(f)) && f.insp || '', odo0: L.num(f.odo0) || 0, mute: f.mute, archived: !!f.archived,
+      plans: [...base.map(b => f.over[b.item] || b), ...mine], createdOn: f.createdOn || L.today(), created: f.created || now, updated: now };
+    if (v.power !== 'ev' && v.kind === 'moto' && !v.cc) return err('請填排氣量，才知道要不要繳牌照稅。');
+    if (f.isNew && cars.length >= L.CAR_MAX) return err(full());
+    /* 改名和刪除：舊紀錄跟著改。清掉名稱也算刪除 */
+    const map = {}, old = f.isNew ? null : carOf(f.id);
+    for (const p of f.customs) if (p.was && p.item !== p.was) map[p.was] = p.item || null;
+    for (const g of f.gone) map[g.was] = null;
+    const changed = old ? recs.map(r => L.retag(r, old, map)).filter(Boolean) : [];
+    const used = k => recs.filter(r => r.vid === old.id && r.type === 'service' && L.linesOf(r, old).some(l => !l.custom && l.item === k)).length;
+    const dels = Object.keys(map).filter(k => map[k] == null), rens = Object.keys(map).filter(k => map[k] != null);
+    if (dels.length) {
+      const text = [...dels.map(k => `刪除「${k}」：${used(k) ? used(k) + ' 筆紀錄的這一項改成「其他」，名稱和金額都留著，只是不再追蹤。' : '還沒有紀錄用到。'}`), ...rens.map(k => `「${k}」改名成「${map[k]}」：${used(k)} 筆紀錄一起改。`)].join('\n');
+      if (!await ask(`刪除自訂追蹤項目${dels.map(k => '「' + k + '」').join('')}？`, text + '\n儲存後可以按畫面下方的「復原」改回來。', '刪除並儲存')) return;
+    }
+    const before = changed.map(r => recs.find(x => x.id === r.id));
+    $('car-save').disabled = true;
+    try {
+      await saveMany([['vehicles', v.id, v], ...changed.map(r => ['records', r.id, { ...r, updated: now }])]);
+      cars = cars.some(c => c.id === v.id) ? cars.map(c => c.id === v.id ? v : c) : cars;
+      carForm = null; $('car').close(); if (f.isNew) { vid = v.id; mem.set('vid', vid); draw(); }
+      if (form && $('rec').open && form.vid === v.id && Object.keys(map).length) { readForm(); retagForm(map); drawForm(); }
+      const what = [rens.length && '改名 ' + rens.length + ' 項', dels.length && '刪除 ' + dels.length + ' 項'].filter(Boolean).join('、');
+      if (what) toast(`已儲存車輛：${v.name}（${what}${changed.length ? '，' + changed.length + ' 筆紀錄已更新' : ''}）`, '復原', async () => {
+        try { await saveMany([['vehicles', old.id, old], ...before.map(r => ['records', r.id, r])]); toast('已復原：' + old.name); } catch (e) { toast(why(e)); }
+      });
+      else toast('已儲存車輛：' + v.name);
+    }
+    catch (e) { err(why(e)); }
+    $('car-save').disabled = false;
+  }
+  /* 從記帳畫面去改名或刪除時，正在填的這筆也跟著改 */
+  function retagForm(map) {
+    const f = form, own = k => Object.prototype.hasOwnProperty.call(map, k);
+    if (f.lines) f.lines = f.lines.map(l => l.custom || l.item === L.LABOR || !own(l.item) ? l : map[l.item] == null ? { ...l, custom: true } : { ...l, item: map[l.item] });
+    const d = f.draft; if (d && own(d.pick)) { if (map[d.pick] == null) { d.name = d.pick; d.pick = CUSTOM; } else d.pick = map[d.pick]; }
+  }
+  async function delCar() {
+    const v = carOf(carForm.id), mine = recs.filter(r => r.vid === v.id);
+    if (!await ask('刪除「' + v.name + '」？', `會一起刪除這輛車的 ${mine.length} 筆紀錄，刪了就找不回來。只是賣掉或報廢的話，勾選「已賣掉或報廢」就能保留紀錄。`, `刪除車輛和 ${mine.length} 筆紀錄`)) return;
+    $('car-del').disabled = true;
+    try { await saveMany([...mine.map(r => ['records', r.id, null]), ['vehicles', v.id, null]]); carForm = null; $('car').close(); if (form && form.vid === v.id) $('rec').close(); toast('已刪除車輛：' + v.name); }
+    catch (e) { $('car-err').textContent = why(e); }
+    $('car-del').disabled = false;
+  }
+
+  /* ---------- Excel ---------- */
+  let lib;
+  const excelLib = () => lib = lib || new Promise((ok, no) => {
+    const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    s.onload = () => ok(window.ExcelJS); s.onerror = () => { lib = null; no(new Error('Excel 元件載入失敗，請檢查網路後再試一次。')); }; document.head.append(s);
+  });
+  async function exportXlsx() {
+    const m = $('x-msg'), from = $('x-from').value, to = $('x-to').value, t = L.today();
+    if (from && to && from > to) { m.textContent = '開始日期比結束日期晚，請再確認。'; return; }
+    $('x-go').disabled = true; m.textContent = '製作檔案中…';
+    try {
+      const buf = await X.build(await excelLib(), cars, recs, { from, to, vid: $('x-car').value, today: t });
+      Store.download(`汽機車保養紀錄_${t.replace(/-/g, '')}.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      m.textContent = '已匯出。';
+    } catch (e) { m.textContent = e.message || '檔案沒有做成功，請再按一次。'; }
+    $('x-go').disabled = false;
+  }
+  let plan = null;
+  async function readXlsx(file) {
+    const out = $('i-out'); plan = null; out.textContent = '讀取檔案中…';
+    try { plan = await X.parse(await excelLib(), await file.arrayBuffer(), cars, recs, L.today()); }
+    catch (e) { out.textContent = /工作表|元件/.test(e.message) ? e.message : '讀不到這個檔案，請確認是 .xlsx 格式。'; return; }
+    const { cars: c, recs: r, bad } = plan, n = c.add.length + c.change.length + r.add.length + r.change.length;
+    if (cars.length + c.add.length > L.CAR_MAX) { out.innerHTML = `<div class="empty"><h3>車輛太多，沒有匯入</h3><p>這個檔案要新增 ${c.add.length} 輛車，加上網站上的 ${cars.length} 輛會超過 ${L.CAR_MAX} 輛。${esc(full())}</p></div>`; plan = null; return; }
+    out.innerHTML = `<div class="empty"><h3>匯入前確認</h3><p>車輛：新增 ${c.add.length}、更新 ${c.change.length}、相同 ${c.same}<br>紀錄：新增 ${r.add.length}、更新 ${r.change.length}、相同 ${r.same}</p>${bad.length ? `<div><p class="hint warn">有 ${bad.length} 列不會匯入：</p><ul class="small" style="margin:4px 0;padding-left:20px">${bad.slice(0, 20).map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}${n ? `<button class="btn main" id="i-go">匯入 ${n} 筆</button>` : '<p>沒有需要匯入的內容。</p>'}</div>`;
+    if (n) $('i-go').onclick = async () => {
+      const at = Date.now(), jobs = [...[...c.add, ...c.change].map(o => ['vehicles', o]), ...[...r.add, ...r.change].map(o => ['records', o])].map(([col, o]) => [col, o.id, { created: at, ...o, updated: at }]); let i = 0;
+      $('i-file').disabled = true; $('i-go').disabled = true;
+      try { await saveMany(jobs, k => { i = k; out.textContent = `匯入中 ${k} / ${jobs.length}，請不要關掉頁面`; }); out.textContent = `已匯入 ${i} 筆。`; }
+      catch (e) { out.textContent = `匯入到第 ${i} 筆時停住：${why(e)} 再選一次同一個檔案就會接著匯入。`; }
+      $('i-file').disabled = false; $('i-file').value = '';
+    };
+  }
+
+  /* ---------- 事件 ---------- */
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.car != null) { vid = d.car; mem.set('vid', vid); shown = 60; draw(); }
+    else if (d.rec) { const r = recs.find(x => x.id === d.rec); if (r) openRec(JSON.parse(JSON.stringify(r))); }
+    else if (d.due) { const m = drawHome.list[+d.due]; const r = recs.find(x => x.id === m.rec); if (r) openRec(JSON.parse(JSON.stringify(r))); else if (m.fill) openRec({ ...m.fill, vid: m.vid }); }
+    else if (d.edit) openCar(carOf(d.edit));
+    else if (d.bar) $('bar-read').textContent = d.bar;
+    else if (d.line === 'auto') { readForm(); form.auto = true; total(); hints(); }
+    else if (d.line === 'manage') { readForm(); openCar(carOf(form.vid), true); }
+    else if (d.mineDo) mineDo(d.mineDo, +d.i);
+    else if (d.line) lineDo(d.line, +d.i);
+    else if (d.type) { readForm(); if (form.type === 'service' && d.type !== 'service' && form.auto) form.amount = ''; form.type = d.type; if (form.isNew) { form.shop = ''; form.items = null; form.item = null; } recall(); drawForm(); }
+    else if (d.v != null) pick(b);
+    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); } }[d.do] || (() => { }))();
+  });
+  /* 車輛表單的自訂追蹤項目：改名、不改名、刪除、不刪除 */
+  function mineDo(act, i) {
+    const f = readCar(), p = f.customs[i];
+    if (act === 'rename') p.edit = true;
+    else if (act === 'back') { p.item = p.was; p.edit = false; }
+    else if (act === 'del') { f.customs.splice(i, 1); if (p.was) f.gone.push({ ...p, item: p.was, edit: false }); }
+    else if (act === 'undo') { const g = f.gone.splice(i, 1)[0], at = f.customs.findIndex(x => !x.item && !x.was); if (at >= 0) f.customs.splice(at, 1); f.customs.push(g); }
+    drawCarForm();
+    const to = act === 'rename' ? $('m-i' + i) : act === 'undo' ? $('c-mine') : null;
+    if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' }); }
+  }
+  function pick(b) {
+    const box = b.parentElement, key = box.dataset.chips, inCar = $('car').contains(b);
+    if ('multi' in box.dataset) {
+      const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on);
+      form.items = on ? [...(form.items || []), b.dataset.v] : form.items.filter(x => x !== b.dataset.v); return;
+    }
+    if (inCar) { readCar(); carForm[key] = b.dataset.v; drawCarForm(); return; }
+    readForm(); form[key] = b.dataset.v; drawForm();
+  }
+  $('rec-b').addEventListener('input', e => {
+    const id = e.target.id; if (id === 'r-vid' || id === 'l-item') return;
+    if (id === 'r-amount' && form.type === 'service') form.auto = false;
+    for (const k of ['line-err', 'rec-err']) if ($(k)) $(k).textContent = '';
+    readForm(); if (id === 'l-amount') total(); hints();
+  });
+  $('rec-b').addEventListener('change', e => {
+    if (e.target.id === 'l-item') { readForm(); drawForm(); ($('l-name') || $('l-item')).focus({ preventScroll: true }); }
+    if (e.target.id === 'r-amount' && form.type === 'service' && e.target.value === '') { form.auto = true; total(); hints(); }
+  });
+  /* 填項目時按 Enter 是存這一項，不是存整筆；中文選字的 Enter 不算 */
+  $('rec-b').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.matches('[data-draft] input')) { e.preventDefault(); lineDo('save'); } });
+  $('rec-b').addEventListener('change', e => { if (e.target.id === 'r-vid') { readForm(); if (form.isNew) form.shop = ''; if (form.isNew || form.type === 'fuel') recall(); drawForm(); } });
+  $('rec-b').addEventListener('change', e => { if (e.target.id === 'r-start' && L.isDate(e.target.value)) $('r-end').value = L.addMonths(e.target.value, 12); });
+  $('car-b').addEventListener('input', () => { $('car-err').textContent = ''; });
+  $('car-b').addEventListener('change', e => {
+    if (e.target.id === 'c-cc') setTimeout(() => { // 等這次點擊處理完再重畫，並把游標放回原處
+      if (!carForm) return; const at = document.activeElement && document.activeElement.id, msg = $('car-err') ? $('car-err').textContent : ''; readCar(); drawCarForm(); if ($('car-err')) $('car-err').textContent = msg; if (at && $(at)) $(at).focus();
+    }, 200);
+  });
+  $('rec').querySelector('form').addEventListener('submit', e => { e.preventDefault(); saveRec(); });
+  $('car').querySelector('form').addEventListener('submit', e => { e.preventDefault(); saveCar(); });
+  $('rec').addEventListener('close', () => { form = null; }); $('car').addEventListener('close', () => { carForm = null; });
+  $('rec-del').onclick = delRec; $('car-del').onclick = delCar;
+  for (const id of ['q', 'f-type', 'f-year']) $(id).addEventListener('input', () => { shown = 60; drawLog(); });
+  $('range').onchange = drawStats; $('x-go').onclick = exportXlsx;
+  $('i-file').onclick = e => { e.target.value = ''; }; // 改完同一個檔案再選一次也要重讀
+  $('i-file').onchange = e => { if (e.target.files[0]) readXlsx(e.target.files[0]); };
+  document.addEventListener('pointerover', e => { const b = e.target.closest('[data-bar]'); if (b) $('bar-read').textContent = b.dataset.bar; });
+  document.addEventListener('focusin', e => { if (e.target.dataset && e.target.dataset.bar) $('bar-read').textContent = e.target.dataset.bar; });
+  $('f-type').innerHTML += Object.entries(L.TYPES).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+  addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
+  let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; if (view === 'stats' && loaded()) drawStats(); } });
+
+  let pending = null; // 留著給以後「重新載入時放回填到一半的表單」用
+  function restore() {
+    if (!pending || !loaded()) return; const p = pending; pending = null;
+    if (p.form && carOf(p.form.vid)) { form = p.form; drawForm(); $('rec').showModal(); }
+    else if (p.car) { carForm = p.car; drawCarForm(); $('car').showModal(); }
+  }
+
+  /* ---------- 登入畫面 ---------- */
+  const OWNER = '紀錄存在網站擁有者的 Firebase 專案。每個人在網站上只看得到自己的車和紀錄，但擁有者可以在 Firebase 主控台看到所有人的資料。';
+  function gate(state, o = {}) {
+    const on = state !== 'in';
+    document.body.classList.toggle('locked', on); $('gate').hidden = !on;
+    if (state === 'in') { $('who').textContent = o.email || ''; return; }
+    ready = { vehicles: false, records: false };
+    const btn = (id, t, c = 'main') => `<button class="btn ${c}" id="${id}">${t}</button>`;
+    const box = {
+      noconfig: '<h2>網站還沒設定好</h2><p>擁有者還沒填入 Firebase 設定，暫時不能使用。</p>',
+      loading: '<h2>載入中…</h2>',
+      out: `<h2>登入後開始記錄</h2><p>用 Google 帳號登入。只有網站擁有者加進名單的帳號能使用。</p>${btn('g-in', '用 Google 帳號登入')}<p class="small" id="g-msg" role="status">${esc(o.msg || '')}</p><p class="small mute">${OWNER}</p>`,
+      denied: `<h2>你的帳號還沒開通</h2><p>請把下面這個 Gmail 告訴網站擁有者，加進名單後重新整理這一頁。</p><p class="n" style="font-size:20px;font-weight:600;overflow-wrap:anywhere">${esc(o.email || '')}</p><div style="display:flex;gap:10px;flex-wrap:wrap">${btn('g-again', '重新整理')}${btn('g-out', '換一個帳號', '')}</div><p class="small mute">${OWNER}</p>`,
+      error: `<h2>暫時不能使用</h2><p>${esc(o.msg || '')}</p>${btn('g-again', '重新整理')}${o.email ? btn('g-out', '登出', '') : ''}`
+    }[state];
+    $('gate').firstElementChild.innerHTML = box;
+    if ($('g-in')) $('g-in').onclick = async () => { $('g-in').disabled = true; $('g-msg').textContent = await Store.signIn(); if ($('g-in')) $('g-in').disabled = false; };
+    if ($('g-again')) $('g-again').onclick = () => location.reload();
+    if ($('g-out')) $('g-out').onclick = () => Store.signOut();
+  }
+  $('out').onclick = async () => {
+    if (Store.pending && !await ask('還有紀錄沒上傳', `有 ${Store.pending} 筆還沒存進雲端，現在登出會不見。建議連上網路，等上傳完再登出。`, '還是要登出')) return;
+    Store.signOut();
+  };
+  function start() {
+    route();
+    let slow = null;
+    Store.start({
+      state(st, o) { gate(st, o); clearTimeout(slow); if (st === 'in') slow = setTimeout(() => { if (!loaded()) banner('還連不到紀錄資料，網路恢復後會自動更新。'); }, 10000); },
+      data(col, list, live) {
+        if (col === 'vehicles') cars = list.sort((a, b) => (a.created || 0) - (b.created || 0));
+        else recs = list.map(L.upgrade).filter(r => L.isDate(r.date) && L.TYPES[r.type]);
+        ready[col] = true; if (live && loaded()) { clearTimeout(slow); banner(''); }
+        draw(); restore();
+      },
+      pending(n) { $('sync').textContent = n ? `有 ${n} 筆還沒上傳，連上網路後會自動上傳。` : '全部紀錄都已經存進雲端。'; },
+      error(e, when) {
+        console.error(e && e.code);
+        if (when === 'sync') banner(e && e.code === 'permission-denied' ? '這個帳號不能讀取紀錄，可能已經被移出名單，請找網站擁有者。' : e && e.code === 'resource-exhausted' ? '今天的免費額度用完了，台灣時間下午 4 點（夏季下午 3 點）以後會恢復。' : '和紀錄資料的連線中斷了，請重新整理頁面。');
+        else toast('有紀錄沒有存進雲端：' + why(e) + ' 重新整理可以看到雲端上的樣子。');
+      }
+    });
+  }
+  start();
+}
