@@ -2,10 +2,13 @@
    資料放在 users/<登入編號>/vehicles/<編號>、users/<登入編號>/records/<編號>，每個人只讀寫自己的。
    只讀有變動的：每份文件都有 updatedAt（伺服器時間）。打開時先拿這台裝置存著的，再只向伺服器要上次之後有改的。
    刪除不真的刪，改成 { deleted: true } 留著，其他裝置才同步得到。
-   名單：allowedUsers/<Gmail 地址> 有這份文件的帳號才能用（在 Firebase 主控台加）。 */
+   名單：allowedUsers/<Gmail 地址> 有這份文件的帳號才能用（在 Firebase 主控台加）。
+   訪客模式（v2.1）：不登入、不碰 Firebase，資料只存在這台裝置的瀏覽器（localStorage 的 vr-guest:vehicles、vr-guest:records），不會同步。 */
 window.Store = (() => {
   const COLS = ['vehicles', 'records'];
   const mem = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } }, del(k) { try { localStorage.removeItem(k); } catch { } } };
+  const MODE = 'vr-mode', GKEY = c => 'vr-guest:' + c;
+  let guest = false;
   let H = {}, auth = null, fs = null, user = null, offs = [], data = {}, ok = {}, persist = Promise.resolve(false), waiting = 0, run = 0;
   const served = {}; // 每個類別第一次從伺服器拿到幾份（就是打開網站時讀了幾次），測試用
   const say = (state, extra) => H.state && H.state(state, { email: user && user.email, ...extra });
@@ -17,6 +20,7 @@ window.Store = (() => {
 
   function start(hooks) {
     H = hooks || {};
+    if (mem.get(MODE) === 'guest') return guestStart();
     const cfg = window.FIREBASE_CONFIG;
     if (!cfg || !cfg.projectId) return say('noconfig');
     if (!window.firebase || !firebase.firestore || !firebase.auth) return say('error', { msg: '連不到登入服務，請檢查網路後重新整理。' });
@@ -76,6 +80,38 @@ window.Store = (() => {
     if (!v || v.deleted) data[c].delete(d.id); else data[c].set(d.id, { ...clean(v), id: d.id });
   }
 
+  /* ---------- 訪客模式 ---------- */
+  const gread = c => { try { const o = JSON.parse(localStorage.getItem(GKEY(c)) || '{}'); return o && typeof o === 'object' ? o : {}; } catch { return {}; } };
+  function guestStart() {
+    guest = true;
+    say('in', { guest: true });
+    for (const c of COLS) gload(c);
+    // 同一台裝置開了兩個分頁時，另一頁改了就跟著更新
+    window.addEventListener('storage', e => {
+      if (e.key === MODE) return location.reload();
+      const c = COLS.find(x => e.key === GKEY(x)); if (c) gload(c);
+    });
+  }
+  function gload(c) { data[c] = new Map(Object.entries(gread(c)).map(([id, v]) => [id, { ...v, id }])); ok[c] = true; emit(c, true); }
+  /* 一次寫進瀏覽器；空間不夠就整包不存，丟出 quota */
+  function gsave(list) {
+    const by = {}, old = {};
+    for (const c of COLS) { by[c] = gread(c); old[c] = localStorage.getItem(GKEY(c)); }
+    for (const [c, id, o] of list) { if (o) by[c][id] = o; else delete by[c][id]; }
+    try { for (const c of COLS) localStorage.setItem(GKEY(c), JSON.stringify(by[c])); }
+    catch (e) {
+      for (const c of COLS) try { old[c] == null ? localStorage.removeItem(GKEY(c)) : localStorage.setItem(GKEY(c), old[c]); } catch { }
+      throw { code: 'quota' };
+    }
+  }
+  function enterGuest() { mem.set(MODE, 'guest'); location.reload(); }
+  function leaveGuest() { mem.del(MODE); location.reload(); }
+  /* 這台裝置存著的訪客資料（登入時用來搬進帳號） */
+  function guestList() { return COLS.flatMap(c => Object.entries(gread(c)).map(([id, o]) => [c, id, o])); }
+  /* 訪客資料的指紋（內容有變就不同），用來記住「這份已經問過要不要搬」 */
+  function guestSig() { const t = COLS.map(c => localStorage.getItem(GKEY(c)) || '').join('|'); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return t.length + '.' + h; }
+  function clearGuest() { for (const c of COLS) mem.del(GKEY(c)); if (guest) for (const c of COLS) gload(c); }
+
   function stop() { offs.forEach(f => f()); offs = []; data = {}; ok = {}; }
 
   /* 存檔：畫面先改，再等伺服器最多 1.5 秒。被拒絕就丟出錯誤；沒網路或比較慢就先算存好，連上網路後自動上傳。 */
@@ -93,6 +129,7 @@ window.Store = (() => {
     });
   }
   function write(c, id, o) {
+    if (guest) { try { gsave([[c, id, o]]); } catch (e) { return Promise.reject(e); } local(c, id, o); return Promise.resolve(); }
     if (!user) return Promise.reject({ code: 'unauthenticated' });
     const before = data[c] && data[c].get(id);
     local(c, id, o);
@@ -100,6 +137,7 @@ window.Store = (() => {
   }
   /* 一次存很多筆（匯入、刪車）：每 400 筆一包 */
   async function writeMany(list, tick) {
+    if (guest) { gsave(list); for (const [c, id, o] of list) local(c, id, o); if (tick) tick(list.length, list.length); return; }
     if (!user) throw { code: 'unauthenticated' };
     for (let i = 0; i < list.length; i += 400) {
       const part = list.slice(i, i + 400), b = fs.batch();
@@ -140,5 +178,6 @@ window.Store = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  return { start, write, writeMany, signIn, signOut, download, get email() { return user && user.email; }, get pending() { return waiting; }, served };
+  return { start, write, writeMany, signIn, signOut, download, enterGuest, leaveGuest, guestList, guestSig, clearGuest,
+    get guest() { return guest; }, get email() { return user && user.email; }, get pending() { return waiting; }, served };
 })();

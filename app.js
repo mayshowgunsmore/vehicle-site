@@ -17,6 +17,7 @@
     if (c === 'permission-denied') return '這個帳號不能修改這份紀錄，可能已經被移出名單，請找網站擁有者。';
     if (c === 'resource-exhausted') return '今天的免費額度用完了，台灣時間下午 4 點（夏季下午 3 點）以後再試。';
     if (c === 'unauthenticated') return '登入已經過期，請重新整理後再登入。';
+    if (c === 'quota') return '這台裝置的瀏覽器空間不夠，存不進去。請先匯出 Excel 備份，再刪掉一些舊紀錄。';
     if (c === 'invalid-argument') return '這筆資料的格式存不進去，請把備註縮短一點再試。';
     return '沒有存成功，請檢查網路後再試一次。';
   };
@@ -92,7 +93,7 @@
   function drawHome() {
     const many = recs.length >= L.REC_WARN;
     $('home-note').hidden = !many;
-    if (many) $('home-note').innerHTML = `<h3>紀錄已經有 ${money(recs.length)} 筆</h3><p>建議到 Excel 頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快，也比較不會用完每天的免費額度。</p><a class="btn" href="#excel">去匯出 Excel</a>`;
+    if (many) $('home-note').innerHTML = `<h3>紀錄已經有 ${money(recs.length)} 筆</h3><p>${Store.guest ? '訪客模式的紀錄只存在這台裝置，建議到 Excel 頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快。' : '建議到 Excel 頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快，也比較不會用完每天的免費額度。'}</p><a class="btn" href="#excel">去匯出 Excel</a>`;
     const t = L.today(), list = (vid ? cars.filter(c => c.id === vid) : active()).flatMap(v => L.reminders(v, recs, t));
     const rank = { over: 0, now: 1, later: 2 }; list.sort((a, b) => rank[a.state] - rank[b.state] || (a.sort < b.sort ? -1 : 1));
     drawHome.list = list;
@@ -604,22 +605,64 @@
   function gate(state, o = {}) {
     const on = state !== 'in';
     document.body.classList.toggle('locked', on); $('gate').hidden = !on;
-    if (state === 'in') { $('who').textContent = o.email || ''; return; }
+    if (state === 'in') { inAs(o); return; }
     ready = { vehicles: false, records: false };
     const btn = (id, t, c = 'main') => `<button class="btn ${c}" id="${id}">${t}</button>`;
+    const GUEST = `<div class="guest"><h3>沒有帳號也可以先用</h3>${btn('g-guest', '先用訪客模式', '')}<p class="small">${GUEST_NOTE}</p></div>`;
     const box = {
-      noconfig: '<h2>網站還沒設定好</h2><p>擁有者還沒填入 Firebase 設定，暫時不能使用。</p>',
+      noconfig: `<h2>網站還沒設定好</h2><p>擁有者還沒填入 Firebase 設定，暫時不能登入。</p>${GUEST}`,
       loading: '<h2>載入中…</h2>',
-      out: `<h2>登入後開始記錄</h2><p>用 Google 帳號登入。只有網站擁有者加進名單的帳號能使用。</p>${btn('g-in', '用 Google 帳號登入')}<p class="small" id="g-msg" role="status">${esc(o.msg || '')}</p><p class="small mute">${OWNER}</p>`,
-      denied: `<h2>你的帳號還沒開通</h2><p>請把下面這個 Gmail 告訴網站擁有者，加進名單後重新整理這一頁。</p><p class="n" style="font-size:20px;font-weight:600;overflow-wrap:anywhere">${esc(o.email || '')}</p><div style="display:flex;gap:10px;flex-wrap:wrap">${btn('g-again', '重新整理')}${btn('g-out', '換一個帳號', '')}</div><p class="small mute">${OWNER}</p>`,
-      error: `<h2>暫時不能使用</h2><p>${esc(o.msg || '')}</p>${btn('g-again', '重新整理')}${o.email ? btn('g-out', '登出', '') : ''}`
+      out: `<h2>登入後開始記錄</h2><p>用 Google 帳號登入。只有網站擁有者加進名單的帳號能使用。</p>${btn('g-in', '用 Google 帳號登入')}<p class="small" id="g-msg" role="status">${esc(o.msg || '')}</p><p class="small mute">${OWNER}</p>${GUEST}`,
+      denied: `<h2>你的帳號還沒開通</h2><p>請把下面這個 Gmail 告訴網站擁有者，加進名單後重新整理這一頁。</p><p class="n" style="font-size:20px;font-weight:600;overflow-wrap:anywhere">${esc(o.email || '')}</p><div style="display:flex;gap:10px;flex-wrap:wrap">${btn('g-again', '重新整理')}${btn('g-out', '換一個帳號', '')}</div><p class="small mute">${OWNER}</p>${GUEST}`,
+      error: `<h2>暫時不能使用</h2><p>${esc(o.msg || '')}</p>${btn('g-again', '重新整理')}${o.email ? btn('g-out', '登出', '') : ''}${GUEST}`
     }[state];
     $('gate').firstElementChild.innerHTML = box;
     if ($('g-in')) $('g-in').onclick = async () => { $('g-in').disabled = true; $('g-msg').textContent = await Store.signIn(); if ($('g-in')) $('g-in').disabled = false; };
     if ($('g-again')) $('g-again').onclick = () => location.reload();
     if ($('g-out')) $('g-out').onclick = () => Store.signOut();
+    if ($('g-guest')) $('g-guest').onclick = () => Store.enterGuest();
   }
+  const GUEST_NOTE = '訪客模式下資料無法同步，只存在這台裝置的這個瀏覽器。清除瀏覽器資料或太久沒打開，紀錄可能會不見，請定期匯出 Excel。';
+  const ACCT_NOTE = $('acct-note').textContent;
+  /* 進到網站：登入帳號或訪客 */
+  function inAs(o) {
+    const g = !!o.guest;
+    document.body.classList.toggle('guest', g); $('guest-tag').hidden = !g;
+    $('who-l').textContent = g ? '目前是：' : '目前登入：';
+    $('who').textContent = g ? '訪客（沒有登入）' : o.email || '';
+    $('sync').textContent = g ? '訪客模式下資料無法同步，只存在這台裝置的這個瀏覽器。' : '全部紀錄都已經存進雲端。';
+    $('acct-note').textContent = g ? '清除瀏覽器資料、用無痕模式、換瀏覽器，或太久沒打開這個網站（iPhone 大約 7 天），紀錄可能會不見，請定期匯出 Excel。加到主畫面再打開比較不會被清掉。之後改用 Google 帳號登入，可以把這些紀錄搬進帳號。' : ACCT_NOTE;
+    $('out').textContent = g ? '改用 Google 帳號登入' : '登出';
+    $('g-clear').hidden = !g; guestButtons();
+  }
+  const guestCount = () => { const l = Store.guestList(); return { cars: l.filter(x => x[0] === 'vehicles').length, recs: l.filter(x => x[0] === 'records').length, list: l }; };
+  const guestButtons = () => { $('g-move').hidden = Store.guest || !Store.email || !Store.guestList().length; };
+  const seenKey = () => 'vr-guest-seen:' + (Store.email || '').toLowerCase();
+  let offered = false;
+  /* 登入後，這台裝置有訪客紀錄就問要不要搬進帳號（同一份只問一次，帳號區有按鈕可以再搬） */
+  async function offerMove(always) {
+    if (Store.guest || !Store.email) return;
+    const g = guestCount(); if (!g.list.length) return guestButtons();
+    const sig = Store.guestSig();
+    if (!always && mem.get(seenKey()) === sig) return;
+    if (!await ask('這台裝置有訪客紀錄', `有 ${g.cars} 輛車、${g.recs} 筆紀錄是用訪客模式記的，要搬進 ${Store.email} 嗎？搬進帳號後就能在其他裝置同步。`, '搬進帳號')) { mem.set(seenKey(), sig); return; }
+    const ids = new Set(cars.map(c => c.id)), more = g.list.filter(([c, id]) => c === 'vehicles' && !ids.has(id)).length;
+    if (cars.length + more > L.CAR_MAX) { toast(`帳號裡的車加上訪客的車會超過 ${L.CAR_MAX} 輛，先刪掉幾輛再搬。`); return; }
+    banner('正在搬訪客紀錄…');
+    try { await Store.writeMany(g.list, (i, n) => banner(`正在搬訪客紀錄… ${i} / ${n}`)); }
+    catch (e) { banner(''); toast('搬到一半停住：' + why(e) + ' 再按一次「把這台裝置的訪客紀錄搬進帳號」會接著搬。'); guestButtons(); return; }
+    banner('');
+    if (await ask('搬好了', `已經把 ${g.cars} 輛車、${g.recs} 筆紀錄搬進帳號。要清掉這台裝置上的訪客資料嗎？帳號裡的紀錄不受影響。`, '清掉訪客資料')) { Store.clearGuest(); toast('已清掉這台裝置的訪客資料。'); }
+    else mem.set(seenKey(), Store.guestSig());
+    guestButtons();
+  }
+  $('g-move').onclick = () => offerMove(true);
+  $('g-clear').onclick = async () => {
+    if (!await ask('清除訪客資料', '這台裝置上用訪客模式記的車和紀錄都會刪掉，沒辦法復原。建議先到 Excel 頁匯出一份備份。', '清除並回到登入畫面')) return;
+    Store.clearGuest(); Store.leaveGuest();
+  };
   $('out').onclick = async () => {
+    if (Store.guest) return Store.leaveGuest();
     if (Store.pending && !await ask('還有紀錄沒上傳', `有 ${Store.pending} 筆還沒存進雲端，現在登出會不見。建議連上網路，等上傳完再登出。`, '還是要登出')) return;
     Store.signOut();
   };
@@ -633,6 +676,7 @@
         else recs = list.map(L.upgrade).filter(r => L.isDate(r.date) && L.TYPES[r.type]);
         ready[col] = true; if (live && loaded()) { clearTimeout(slow); banner(''); }
         draw(); restore();
+        if (live && loaded() && !offered && !Store.guest) { offered = true; offerMove(false); }
       },
       pending(n) { $('sync').textContent = n ? `有 ${n} 筆還沒上傳，連上網路後會自動上傳。` : '全部紀錄都已經存進雲端。'; },
       error(e, when) {
