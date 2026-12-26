@@ -1,7 +1,7 @@
 /* 離線用：把網站檔案和 Firebase、Excel 元件存在手機上，沒網路也打得開。
    網站自己的檔案先試網路（有新版就用新版），連不上才用存著的；外部元件網址帶版號，存著的就直接用。
    紀錄本身由 Firebase 存在手機上（訪客模式存在瀏覽器），不經過這裡。 */
-const NAME = 'vr-2.1';
+const NAME = 'vr-2.2';
 const FB = 'https://www.gstatic.com/firebasejs/13.5.1/';
 const OWN = ['./', 'index.html', 'firebase-config.js', 'logic.js', 'excel.js', 'store.js', 'app.js'];
 const LIBS = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'].map(f => FB + f);

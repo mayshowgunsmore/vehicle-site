@@ -511,11 +511,25 @@
     const out = $('i-out'); plan = null; out.textContent = '讀取檔案中…';
     try { plan = await X.parse(await excelLib(), await file.arrayBuffer(), cars, recs, L.today()); }
     catch (e) { out.textContent = /工作表|元件/.test(e.message) ? e.message : '讀不到這個檔案，請確認是 .xlsx 格式。'; return; }
-    const { cars: c, recs: r, bad } = plan, n = c.add.length + c.change.length + r.add.length + r.change.length;
+    const { cars: c, recs: r, bad } = plan; let n = c.add.length + c.change.length + r.add.length + r.change.length;
     if (cars.length + c.add.length > L.CAR_MAX) { out.innerHTML = `<div class="empty"><h3>車輛太多，沒有匯入</h3><p>這個檔案要新增 ${c.add.length} 輛車，加上網站上的 ${cars.length} 輛會超過 ${L.CAR_MAX} 輛。${esc(full())}</p></div>`; plan = null; return; }
-    out.innerHTML = `<div class="empty"><h3>匯入前確認</h3><p>車輛：新增 ${c.add.length}、更新 ${c.change.length}、相同 ${c.same}<br>紀錄：新增 ${r.add.length}、更新 ${r.change.length}、相同 ${r.same}</p>${bad.length ? `<div><p class="hint warn">有 ${bad.length} 列不會匯入：</p><ul class="small" style="margin:4px 0;padding-left:20px">${bad.slice(0, 20).map(b => `<li>${esc(b)}</li>`).join('')}</ul></div>` : ''}${n ? `<button class="btn main" id="i-go">匯入 ${n} 筆</button>` : '<p>沒有需要匯入的內容。</p>'}</div>`;
+    const ul = (list, more) => `<ul class="small" style="margin:4px 0;padding-left:20px">${list.slice(0, 20).map(x => `<li>${esc(x)}</li>`).join('')}${list.length > 20 ? `<li>還有 ${list.length - 20} ${more}</li>` : ''}</ul>`;
+    const nameOf = id => (cars.find(x => x.id === id) || c.add.find(x => x.id === id) || {}).name || '';
+    const recName = o => [o.date, nameOf(o.vid), o.type === 'fuel' ? '加油' : L.TYPES[o.type], L.num(o.amount) == null ? '' : money(+o.amount) + ' 元'].filter(Boolean).join(' ');
+    const changes = [...c.info.map(x => `車輛「${x.o.name}」：${x.fields.join('、')}`), ...r.info.map(x => `${recName(x.o)}：${x.fields.join('、')}`)];
+    const ghosts = [...plan.ghost.cars.map(x => `車輛「${x}」`), ...plan.ghost.recs.map(recName)];
+    const nAdd = c.add.length + r.add.length, nAll = n;
+    out.innerHTML = `<div class="empty"><h3>匯入前確認</h3><p>車輛：新增 ${c.add.length}、更新 ${c.change.length}、相同 ${c.same}<br>紀錄：新增 ${r.add.length}、更新 ${r.change.length}、相同 ${r.same}</p>`
+      + (plan.dup ? `<p class="small">有 ${plan.dup} 列和網站上（或檔案裡）的紀錄一樣，當成同一筆，不會重複新增。</p>` : '')
+      + (changes.length ? `<div><p class="hint warn">這些網站上已有的會被改成檔案裡的內容：</p>${ul(changes, '筆')}</div>` : '')
+      + (ghosts.length ? `<div><p class="hint warn">這 ${ghosts.length} 筆在檔案裡有編號，網站上卻沒有，可能是網站上刪掉的，或是別人匯出的檔案。不想加回來的話，先在 Excel 刪掉那幾列再匯入：</p>${ul(ghosts, '筆')}</div>` : '')
+      + (bad.length ? `<div><p class="hint warn">有 ${bad.length} 列不會匯入：</p>${ul(bad, '列')}</div>` : '')
+      + (c.change.length + r.change.length && nAdd ? `<label style="display:flex;gap:8px;align-items:center;font-weight:600"><input type="checkbox" id="i-only" style="width:auto;min-height:0"> 只新增，不改網站上已有的</label>` : '')
+      + (n ? `<button class="btn main" id="i-go">匯入 ${n} 筆</button>` : '<p>沒有需要匯入的內容。</p>') + '</div>';
+    if ($('i-only')) $('i-only').onchange = () => { n = $('i-only').checked ? nAdd : nAll; $('i-go').textContent = `匯入 ${n} 筆`; };
     if (n) $('i-go').onclick = async () => {
-      const at = Date.now(), jobs = [...[...c.add, ...c.change].map(o => ['vehicles', o]), ...[...r.add, ...r.change].map(o => ['records', o])].map(([col, o]) => [col, o.id, { created: at, ...o, updated: at }]); let i = 0;
+      const only = $('i-only') && $('i-only').checked;
+      const at = Date.now(), jobs = [...[...c.add, ...(only ? [] : c.change)].map(o => ['vehicles', o]), ...[...r.add, ...(only ? [] : r.change)].map(o => ['records', o])].map(([col, o]) => [col, o.id, { created: at, ...o, updated: at }]); let i = 0;
       $('i-file').disabled = true; $('i-go').disabled = true;
       try { await saveMany(jobs, k => { i = k; out.textContent = `匯入中 ${k} / ${jobs.length}，請不要關掉頁面`; }); out.textContent = `已匯入 ${i} 筆。`; }
       catch (e) { out.textContent = `匯入到第 ${i} 筆時停住：${why(e)} 再選一次同一個檔案就會接著匯入。`; }

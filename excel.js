@@ -131,31 +131,57 @@
       const g = h => heads[h] ? text(row.getCell(heads[h])) : '';
       if (Object.keys(heads).some(h => h !== '計入花費' && g(h))) out.push([n, g]);
     });
+    out.has = h => !!heads[h];
     return out;
   }
+  /* v2.2 防呆 */
+  const need = (rows, sheet, cols) => {
+    if (!rows) return;
+    const miss = cols.filter(c => Array.isArray(c) ? !c.some(rows.has) : !rows.has(c)).map(c => Array.isArray(c) ? c.join('」或「') : c);
+    if (miss.length) throw new Error(`「${sheet}」工作表少了「${miss.join('」「')}」欄，整份沒有匯入。請用這個網站匯出的 Excel，第一列的標題不要改。`);
+  };
+  // 有這欄、有寫字、卻看不懂的數字欄
+  const badNum = (rows, g, cols) => cols.find(h => rows.has(h) && g(h) !== '' && number(g(h)) == null);
+  // 檔案裡沒有這欄時，網站上已有的那筆保留原本的內容，不清掉
+  const CF = { 車牌: ['plate'], 排氣量: ['cc'], 出廠年月: ['made'], 發照日期: ['reg'], 指定檢驗日: ['insp'], 起始里程: ['odo0'], 狀態: ['archived'], 關閉的提醒: ['mute'], '保養週期（項目:公里:月）': ['plans'], 開始使用日: ['createdOn'] };
+  const RF = { 金額: ['amount'], 里程: ['odo'], 店家: ['shop'], 備註: ['note'], 公升或度: ['qty'], 油品或充電方式: ['grade'], 加滿: ['full'], 中間有漏記: ['gap'], 更換零件: ['parts'], 工資: ['labor'], 故障狀況: ['problem'], 保險公司: ['company'], 保險起日: ['start'], 保險迄日: ['end'], 稅費年度: ['year'], 已繳: ['paid'], 保固到期: ['warranty'], 項目: ['items', 'item'] };
+  const keep = (rows, map, it, was) => { if (was) for (const h in map) if (!rows.has(h)) for (const f of map[h]) { if (f in was) it[f] = was[f]; else delete it[f]; } };
+  // 欄位的中文名稱（確認畫面列出改了哪些）
+  const FL = { name: '名稱', plate: '車牌', kind: '車種', power: '動力', cc: '排氣量', made: '出廠年月', reg: '發照日期', insp: '指定檢驗日', odo0: '起始里程', archived: '狀態', mute: '關閉的提醒', plans: '保養週期', createdOn: '開始使用日',
+    vid: '車輛', type: '類別', date: '日期', amount: '金額', odo: '里程', shop: '店家', note: '備註', qty: '公升或度', grade: '油品或充電方式', full: '加滿', gap: '中間有漏記', lines: '保養維修項目', items: '項目', parts: '更換零件', labor: '工資', problem: '故障狀況', warranty: '保固到期', company: '保險公司', start: '保險起日', end: '保險迄日', item: '項目', year: '稅費年度', paid: '已繳' };
+  // 同一筆的判斷：同車、同天、同類別、同金額、同里程、同項目
+  const what = r => r.type === 'service' ? L.itemsOf(r.lines || []).join('、') : r.type === 'repair' ? r.problem || '' : r.type === 'insurance' ? (r.items || []).join('、') : r.type === 'fuel' ? String(r.qty ?? '') : r.item || '';
+  const fp = r => [r.vid, r.date, r.type, r.amount ?? '', r.odo ?? '', what(r)].join('|');
 
   async function parse(ExcelJS, buf, vehicles, records, today) {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf);
     const cr = rowsOf(wb, '車輛'), rr = rowsOf(wb, '全部紀錄');
     if (!cr && !rr) throw new Error('這個檔案沒有「車輛」或「全部紀錄」工作表，請用這個網站匯出的 Excel。');
-    const cars = [], recs = [], bad = [];
+    need(cr, '車輛', ['名稱', '車種', '動力']); need(rr, '全部紀錄', ['日期', '類別', ['車輛', '車輛編號']]);
+    const cars = [], recs = [], bad = [], ghost = { cars: [], recs: [] };
+    let dup = 0;
     for (const [n, g] of cr || []) {
       const kind = keyOf(L.KIND, g('車種')), power = keyOf(L.POWER, g('動力')), name = g('名稱');
       if (!name || !kind || !power) { bad.push('車輛第 ' + n + ' 列：缺名稱，或車種、動力不是網站的選項'); continue; }
+      const nb = badNum(cr, g, ['排氣量', '起始里程']); if (nb) { bad.push(`車輛第 ${n} 列：「${nb}」看不懂（${g(nb)}），請只寫數字`); continue; }
       const id = okId(g('編號')) ? g('編號') : (vehicles.find(v => v.name === name) || {}).id || newId('v');
+      if (okId(g('編號')) && !vehicles.some(v => v.id === id)) ghost.cars.push(name);
       const made = g('出廠年月').slice(0, 7);
       cars.push({ id, name, plate: g('車牌'), kind, power, cc: number(g('排氣量')), made: /^\d{4}-(0[1-9]|1[0-2])$/.test(made) ? made : '', reg: date(g('發照日期')), insp: date(g('指定檢驗日')), odo0: number(g('起始里程')) || 0,
         archived: g('狀態') === '已停用', mute: split(g('關閉的提醒')).map(s => keyOf(MUTE, s)).filter(Boolean),
         plans: g('保養週期（項目:公里:月）').split(/[；;]/).map(s => s.split(/[:：]/)).filter(p => p[0] && p[0].trim()).map(p => ({ item: p[0].trim(), km: number(p[1] || '') || 0, months: number(p[2] || '') || 0 })), createdOn: date(g('開始使用日')) || today });
+      keep(cr, CF, cars[cars.length - 1], vehicles.find(v => v.id === id));
     }
     /* 網站上已經有的車，自訂追蹤項目照網站現在的，刪掉或改名前的名稱不會跑回來 */
     for (const c of cars) { const was = vehicles.find(v => v.id === c.id); if (was) { const base = L.presetPlans(c).map(p => p.item); c.plans = [...c.plans.filter(p => base.includes(p.item)), ...L.customsOf(was)]; } }
     const known = [...cars, ...vehicles.filter(v => !cars.some(c => c.id === v.id))];
     const seen = new Set(), detail = {};
-    for (const [n, g] of rowsOf(wb, '保養維修明細') || rowsOf(wb, '保養明細') || []) {
+    const dr = rowsOf(wb, '保養維修明細') || rowsOf(wb, '保養明細');
+    for (const [n, g] of dr || []) {
       const l = L.cleanLine({ item: g('項目'), amount: number(g('金額')), note: g('備註'), custom: (g('不追蹤') || g('自訂項目')) === '是' }), k = g('紀錄編號');
       if (!l.item) { bad.push('保養維修明細第 ' + n + ' 列：沒有寫項目'); continue; }
+      if (badNum(dr, g, ['金額'])) { bad.push(`保養維修明細第 ${n} 列：「金額」看不懂（${g('金額')}），請只寫數字`); (detail[k] = detail[k] || { n, lines: [] }).bad = true; continue; }
       (detail[k] = detail[k] || { n, lines: [] }).lines.push(l);
     }
     for (const [n, g] of rr || []) {
@@ -165,38 +191,55 @@
       if (!v) { why('找不到車輛「' + g('車輛') + '」'); continue; }
       if (!type) { why('類別「' + g('類別') + '」不是網站的選項'); continue; }
       if (!d) { why('日期看不懂，請用 2026-01-31 這種格式'); continue; }
-      const id = okId(g('編號')) && !seen.has(g('編號')) ? g('編號') : newId('r') + n;
+      const nb = badNum(rr, g, ['金額', '里程', '公升或度', '工資', '稅費年度']); if (nb) { why(`「${nb}」看不懂（${g(nb)}），請只寫數字`); continue; }
+      const own = okId(g('編號')) && !seen.has(g('編號')), id = own ? g('編號') : newId('r') + n, was = records.find(z => z.id === id);
       seen.add(id);
       const r = { id, vid: v.id, type, date: d, amount: number(g('金額')), odo: number(g('里程')), shop: g('店家'), note: g('備註') };
       const item = g('項目');
       if (type === 'fuel') Object.assign(r, { qty: number(g('公升或度')), grade: g('油品或充電方式'), full: g('加滿') !== '否', gap: g('中間有漏記') === '是' });
       if (type === 'service') { 
-        const d = detail[g('編號')], was = records.find(z => z.id === id), old = { items: split(item), labor: number(g('工資')), amount: r.amount };
-        r.lines = d ? d.lines : was && was.lines && L.itemsOf(was.lines).join('、') === item ? L.linesOf(was) : L.linesOf(old, v);
+        const d = detail[g('編號')], old = { items: split(item), labor: number(g('工資')), amount: r.amount };
+        if (d && d.bad) { why('保養維修明細有金額看不懂，這筆沒有匯入'); continue; }
+        r.lines = d ? d.lines : was && was.lines && (L.itemsOf(was.lines).join('、') === item || !dr && !rr.has('項目')) ? L.linesOf(was) : L.linesOf(old, v);
         r.lines = L.fixLines(r.lines, L.serviceItems(v)); // 不在這輛車追蹤清單的名稱當成「其他」
         r.items = L.itemsOf(r.lines); r.parts = g('更換零件');
         if (!r.lines.length) { why('保養維修沒有寫項目'); continue; }
       }
       if (type === 'repair') Object.assign(r, { problem: g('故障狀況') || item, parts: g('更換零件'), labor: number(g('工資')), warranty: date(g('保固到期')) });
-      if (type === 'insurance') { Object.assign(r, { items: split(item), company: g('保險公司'), start: date(g('保險起日')), end: date(g('保險迄日')) }); if (!r.items.length || !r.end) { why('保險缺險種或迄日'); continue; } }
+      if (type === 'insurance') Object.assign(r, { items: split(item), company: g('保險公司'), start: date(g('保險起日')), end: date(g('保險迄日')) });
       if (type === 'tax') Object.assign(r, { item: keyOf(L.TAXES, item) || (/牌照/.test(item) ? 'plate' : /養管|燃料|汽燃/.test(item) ? 'road' : 'etc'), year: number(g('稅費年度')) || +d.slice(0, 4), paid: g('已繳') !== '否' });
       if (type === 'other') r.item = L.OTHERS.includes(item) ? item : '其他';
       if (type === 'other' && r.item === '其他' && item && item !== '其他') r.note = [item, r.note].filter(Boolean).join('；');
-      recs.push(L.upgrade(r));
+      if (type !== 'service') keep(rr, RF, r, was && was.type === type ? was : null);
+      else keep(rr, Object.fromEntries(Object.entries(RF).filter(([h]) => !['工資', '項目'].includes(h))), r, was && was.type === type ? was : null);
+      if (type === 'insurance' && (!(r.items || []).length || !r.end)) { why('保險缺險種或迄日'); continue; }
+      const u = L.upgrade(r);
+      // 沒有編號的列（在 Excel 新加的）：網站上或這個檔案裡已經有一樣的就不再新增
+      if (!own) { const k = fp(u); if (records.some(z => fp(z) === k) || recs.some(z => fp(z) === k)) { dup++; continue; } }
+      else if (!was) ghost.recs.push(u);
+      recs.push(u);
     }
-    for (const k in detail) if (!recs.some(r => r.id === k && r.type === 'service')) bad.push('保養維修明細第 ' + detail[k].n + ' 列：「全部紀錄」裡沒有這個紀錄編號的保養維修');
+    for (const k in detail) if (!detail[k].bad && !recs.some(r => r.id === k && r.type === 'service')) bad.push('保養維修明細第 ' + detail[k].n + ' 列：「全部紀錄」裡沒有這個紀錄編號的保養維修');
     /* 舊格式的保養先轉成明細再比，才不會把沒改過的當成有改 */
     const even = o => {
       if (o.kind) return { ...o, plans: L.plansOf(o), mute: (o.mute || []).filter(k => MUTE[k]) };
       if (o.type !== 'service') return o; const { labor, ...r } = o; r.lines = L.linesOf(o, known.find(c => c.id === o.vid)); r.items = L.itemsOf(r.lines); return r; };
     /* 和網站上一樣的就不用寫 */
     const same = (a, b) => { const c = o => JSON.stringify(Object.keys(o).filter(k => !['created', 'updated'].includes(k) && o[k] != null && o[k] !== '' && o[k] !== false && !(Array.isArray(o[k]) && !o[k].length)).sort().map(k => [k, o[k]])); return c(a) === c(b); };
+    const empty = x => x == null || x === '' || x === false || (Array.isArray(x) && !x.length);
+    const fields = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => !['created', 'updated', 'id'].includes(k) && !(empty(a[k]) && empty(b[k])) && JSON.stringify(a[k]) !== JSON.stringify(b[k])).map(k => FL[k] || k);
     const diff = (list, old) => {
-      const res = { add: [], change: [], same: 0 };
-      for (const it of list) { const was = old.find(z => z.id === it.id); if (!was) res.add.push(it); else if (same(even(was), even(it))) res.same++; else res.change.push(even({ ...was, ...it })); }
+      const res = { add: [], change: [], same: 0, info: [] };
+      for (const it of list) {
+        const was = old.find(z => z.id === it.id);
+        if (!was) res.add.push(it); else if (same(even(was), even(it))) res.same++;
+        else { const m = even({ ...was, ...it }); res.change.push(m); res.info.push({ o: m, fields: fields(even(was), m) }); }
+      }
       return res;
     };
-    return { cars: diff(cars, vehicles), recs: diff(recs, records), bad };
+    const out = { cars: diff(cars, vehicles), recs: diff(recs, records), bad, ghost };
+    out.recs.same += dup; out.dup = dup;
+    return out;
   }
 
   root.X = { build, parse, label, MUTE, newId };
