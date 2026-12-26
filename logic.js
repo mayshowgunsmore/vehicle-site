@@ -60,16 +60,36 @@
     bigMoto: [['機油', 3000, 6], ['機油濾芯', 6000, 12], ['齒輪油', 6000, 12], ['空氣濾芯', 10000, 0], ['火星塞', 12000, 0], ['傳動皮帶', 20000, 0], ['普利珠', 20000, 0], ['鏈條', 20000, 0], ['煞車皮', 12000, 0], ['煞車油', 20000, 24], ['輪胎', 12000, 36], ['電瓶', 0, 24], ['冷卻液', 20000, 24], ['燈泡', 0, 0]],
     evMoto: [['齒輪油', 10000, 12], ['煞車皮', 10000, 0], ['煞車油', 0, 24], ['輪胎', 15000, 36], ['電瓶', 0, 24], ['燈泡', 0, 0]]
   };
-  const CUSTOM_MAX = 5; // 每輛車可以自訂幾個追蹤項目
+  const CUSTOM_MAX = 5; // v2 舊版每輛車的自訂追蹤項目上限；v3.0 起只用來寫給舊版看的 plans
+  const ITEM_MAX = 100; // v3.0：每輛車最多幾個保養項目（不追蹤的也算）
   const CAR_MAX = 20; // 每個人最多幾輛車（停用的也算，刪除才空出名額）
   const REC_WARN = 3000; // 紀錄到這麼多筆時提醒匯出備份
   const cycle = p => ({ item: p.item, km: +p.km || 0, months: +p.months || 0 });
   const presetPlans = v => PRESET[isEv(v) ? (v.kind === 'moto' ? 'evMoto' : 'evCar') : v.kind !== 'moto' ? 'car' : +v.cc > 150 ? 'bigMoto' : 'moto']
     .filter(p => !(v.power === 'diesel' && p[0] === '火星塞')).map(([item, km, months]) => ({ item, km, months }));
-  /* 這輛車追蹤的全部項目：內建的一定都在（車主改過的用車主的），後面接自訂追蹤項目 */
-  const customsOf = v => { const base = presetPlans(v).map(p => p.item); return (v.plans || []).filter(p => p.item && !base.includes(p.item)).map(cycle); };
-  const plansOf = v => [...presetPlans(v).map(p => cycle((v.plans || []).find(q => q.item === p.item) || p)), ...customsOf(v)];
-  const serviceItems = v => plansOf(v).map(p => p.item);
+  /* v2 舊格式（只有 plans）：內建的一定都在（車主改過的用車主的），後面接自訂追蹤項目 */
+  const oldCustoms = v => { const base = presetPlans(v).map(p => p.item); return (v.plans || []).filter(p => p.item && !base.includes(p.item)).map(cycle); };
+  const oldPlans = v => [...presetPlans(v).map(p => cycle((v.plans || []).find(q => q.item === p.item) || p)), ...oldCustoms(v)];
+  /* v3.0：車輛的保養項目 list=[{item, km, months, on}]，照這個順序；on＝要追蹤提醒。
+     還沒有 list 的舊車，照舊格式補成完整清單（存車時才寫進去） */
+  const entry = p => ({ item: String(p.item || '').trim(), km: Math.max(0, +p.km || 0), months: Math.max(0, Math.round(+p.months || 0)), on: p.on !== false });
+  const listOf = v => Array.isArray(v.list) ? v.list.map(entry).filter((p, i, a) => p.item && a.findIndex(q => q.item === p.item) === i) : oldPlans(v).map(entry);
+  /* 要追蹤的項目（提醒和車輛頁用） */
+  const plansOf = v => listOf(v).filter(p => p.on).map(cycle);
+  /* 保養維修選單裡的全部項目（不追蹤的也能選，只是不提醒） */
+  const serviceItems = v => listOf(v).map(p => p.item);
+  /* 這個車種的預設項目，這輛車還沒有的（換車種後補上用） */
+  const missingPresets = (v, list) => { const has = new Set((list || listOf(v)).map(p => p.item)); return presetPlans(v).filter(p => !has.has(p.item)).map(entry); };
+  /* 寫給還沒更新的舊版看的 plans：刪掉或不追蹤的內建項目週期寫 0（舊版就不會提醒），自訂的只放前 5 個要追蹤的 */
+  const legacyPlans = v => {
+    const list = listOf(v), base = presetPlans(v), find = k => list.find(p => p.item === k);
+    return [...base.map(b => { const p = find(b.item); return p && p.on ? cycle(p) : { item: b.item, km: 0, months: 0 }; }),
+      ...list.filter(p => p.on && !base.some(b => b.item === p.item)).slice(0, CUSTOM_MAX).map(cycle)];
+  };
+  /* 存車時用：新的 list 和舊版用的 plans 一起寫 */
+  const withList = (v, list) => { const o = { ...v, list: list.map(entry) }; o.plans = legacyPlans(o); return o; };
+  /* 相容 v2：不在內建清單裡的追蹤項目 */
+  const customsOf = v => { const base = presetPlans(v).map(p => p.item); return plansOf(v).filter(p => !base.includes(p.item)); };
 
   /* ---------- 紀錄 ---------- */
   const num = x => (x === '' || x == null || isNaN(+x)) ? null : +x;
@@ -116,6 +136,13 @@
       if (l.custom || l.item === LABOR || !Object.prototype.hasOwnProperty.call(map, l.item)) return l;
       hit = true; return map[l.item] == null ? { ...l, custom: true } : { ...l, item: map[l.item] };
     });
+    return hit ? { ...r, lines, items: itemsOf(lines) } : null;
+  };
+  /* 刪掉的項目又加回同名的：舊紀錄裡被改成「其他」的那一項接回來。沒動到回傳 null */
+  const relink = (r, v, name) => {
+    if (r.type !== 'service' || r.vid !== v.id) return null;
+    let hit = false;
+    const lines = linesOf(r, v).map(l => l.custom && l.item === name ? (hit = true, { ...l, custom: false }) : l).map(cleanLine);
     return hit ? { ...r, lines, items: itemsOf(lines) } : null;
   };
   /* 以前分開的「維修」轉成保養維修；故障狀況、更換零件、保固寫進備註 */
@@ -286,6 +313,6 @@
   /* 最近 n 個月（含本月），舊到新 */
   const lastMonths = (t, n) => Array.from({ length: n }, (_, i) => addMonths(monthStart(t), i - n + 1).slice(0, 7));
 
-  const api = { TYPES, POWER, KIND, TAXES, INS, OTHERS, GRADES, isDate, today, addDays, addMonths, diffDays, isEv, isHeavy, unit, fuelName, plateStyle, presetPlans, plansOf, customsOf, CUSTOM_MAX, CAR_MAX, REC_WARN, serviceItems, upgrade, LABOR, cleanLine, linesOf, fixLines, retag, itemsOf, lineSum, laborOf, num, byDate, cost, sum, odoNow, odoCheck, economy, perKm, planStatus, reminders, lastMonths };
+  const api = { TYPES, POWER, KIND, TAXES, INS, OTHERS, GRADES, isDate, today, addDays, addMonths, diffDays, isEv, isHeavy, unit, fuelName, plateStyle, presetPlans, plansOf, customsOf, listOf, missingPresets, legacyPlans, withList, relink, CUSTOM_MAX, ITEM_MAX, CAR_MAX, REC_WARN, serviceItems, upgrade, LABOR, cleanLine, linesOf, fixLines, retag, itemsOf, lineSum, laborOf, num, byDate, cost, sum, odoNow, odoCheck, economy, perKm, planStatus, reminders, lastMonths };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
 })(this);

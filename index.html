@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="2.3">
+<meta name="version" content="3.0">
 <title>汽機車保養紀錄</title>
 <meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
@@ -153,14 +153,14 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark
   </section>
 
   <section id="v-excel" hidden><div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))">
-    <div><h2>匯出 Excel</h2><p class="mute" style="margin:6px 0 16px">一個檔案，內含總覽、車輛、全部紀錄、各類明細、保養維修明細和年度統計。建議每隔幾個月匯出一份當備份。</p>
+    <div><h2>匯出 Excel</h2><p class="mute" style="margin:6px 0 16px">一個檔案，內含總覽、車輛、保養項目、全部紀錄、各類明細、保養維修明細和年度統計。建議每隔幾個月匯出一份當備份。</p>
       <div style="display:grid;gap:14px">
         <label>車輛<select id="x-car"></select></label>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><label>從<input id="x-from" type="date"></label><label>到<input id="x-to" type="date"></label></div>
         <p class="small mute">日期留空就是全部期間。</p>
         <button class="btn main" id="x-go">匯出 Excel</button><p id="x-msg" role="status"></p>
       </div></div>
-    <div><h2>匯入 Excel</h2><p class="mute" style="margin:6px 0 16px">讀取這個網站匯出的檔案。可以先在 Excel 的「全部紀錄」修改或加新列，新列的「編號」留空就好；保養維修每一項的名稱、金額和備註要改「保養維修明細」。只會新增和更新，不會刪除網站上的紀錄。</p>
+    <div><h2>匯入 Excel</h2><p class="mute" style="margin:6px 0 16px">讀取這個網站匯出的檔案。可以先在 Excel 的「全部紀錄」修改或加新列，新列的「編號」留空就好；保養維修每一項的名稱、金額和備註要改「保養維修明細」；每輛車的保養項目和週期改「保養項目」。只會新增和更新，不會刪除網站上的紀錄和保養項目。</p>
       <label>選擇檔案<input id="i-file" type="file" accept=".xlsx"></label><div id="i-out" style="margin-top:14px" role="status"></div></div>
     <div><h2>帳號</h2><p style="margin:6px 0 4px"><span id="who-l">目前登入：</span><b id="who" style="overflow-wrap:anywhere"></b></p><p class="small mute" id="sync" role="status">全部紀錄都已經存進雲端。</p>
       <p class="small mute" id="acct-note" style="margin:10px 0 16px">紀錄存在網站擁有者的 Firebase 專案。你在網站上只看得到自己的車和紀錄，但擁有者可以在 Firebase 主控台看到所有人的資料。登出時會把這台裝置上存著的紀錄清掉，雲端上的紀錄還在。</p>
@@ -198,6 +198,7 @@ label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:500
 .plan{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,.8fr);gap:8px;align-items:center}
 .plan input{padding-inline:8px}
 .plan .mine{display:flex;flex-direction:column;gap:2px;min-width:0}.plan .mine strong{overflow-wrap:anywhere}.plan .mine .link{padding:2px 0}
+.plan.items4{grid-template-columns:minmax(0,1.35fr) minmax(0,1.2fr) minmax(0,.7fr) 40px;padding:4px 0;border-bottom:1px solid var(--line)}.plan.items4 input[type=checkbox]{width:22px;height:22px;min-height:0;padding:0;justify-self:center;accent-color:var(--cone)}.plan.items4 .mine .small{display:flex;flex-wrap:wrap;gap:0 10px}
 #ask-p{white-space:pre-line}
 #toast{width:max-content;position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:20;display:flex;gap:14px;align-items:center;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:9px;max-width:calc(100% - 32px)}
 #toast button{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;min-height:36px}
