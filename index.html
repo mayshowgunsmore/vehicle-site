@@ -3,9 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="2.2">
+<meta name="version" content="2.3">
 <title>汽機車保養紀錄</title>
-<meta name="theme-color" content="#ff7d26">
+<meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="保養紀錄">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
 <style>
 :root{color-scheme:light dark;
@@ -56,6 +63,7 @@ nav .wrap{display:flex;gap:4px}
 nav a{padding:12px 16px;min-height:48px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
 nav a[aria-current]{color:var(--ink);border-color:var(--cone)}
 #msg{padding-block:14px;background:var(--key-bg)}
+#upd{position:sticky;top:0;z-index:30;padding-block:10px;background:var(--road);color:#fff}#upd .wrap{display:flex;gap:12px;align-items:center;justify-content:space-between}#upd .btn{flex:none}
 #gate{padding-block:36px 56px}#gate>div{max-width:560px;display:grid;gap:16px;justify-items:start}#gate .btn{min-height:50px;font-size:17px}#gate .guest{border-top:1px solid var(--line);padding-top:18px;display:grid;gap:10px;justify-items:start;width:100%}
 body.locked nav,body.locked main,body.locked #plates,body.locked #dash,body.locked #msg{display:none!important}
 @media(max-width:699px){
@@ -64,6 +72,7 @@ body.locked nav,body.locked main,body.locked #plates,body.locked #dash,body.lock
   body{padding-bottom:64px}#dash .btn{margin-left:0;flex:1 1 100%}
 }
 </style>
+<div id="upd" hidden role="status"><div class="wrap"><span>有新版，點這裡更新</span><button class="btn main" id="upd-go">更新</button></div></div>
 <header>
   <div class="wrap">
     <h1>汽機車保養紀錄</h1>
@@ -156,6 +165,8 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark
     <div><h2>帳號</h2><p style="margin:6px 0 4px"><span id="who-l">目前登入：</span><b id="who" style="overflow-wrap:anywhere"></b></p><p class="small mute" id="sync" role="status">全部紀錄都已經存進雲端。</p>
       <p class="small mute" id="acct-note" style="margin:10px 0 16px">紀錄存在網站擁有者的 Firebase 專案。你在網站上只看得到自己的車和紀錄，但擁有者可以在 Firebase 主控台看到所有人的資料。登出時會把這台裝置上存著的紀錄清掉，雲端上的紀錄還在。</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="out">登出</button><button class="btn" id="g-move" hidden>把這台裝置的訪客紀錄搬進帳號</button><button class="btn" id="g-clear" hidden>清除這台裝置的訪客資料</button></div></div>
+    <div id="inst" hidden><h2>裝到手機</h2><p class="mute" style="margin:6px 0 16px">裝好後桌面會有「保養紀錄」圖示，打開就像 App，沒有網址列。用 Google 帳號登入的紀錄會同步；訪客資料可能不會帶過去，裝之前請先匯出 Excel，裝好再匯入。</p>
+      <button class="btn main" id="inst-go" hidden>安裝到手機</button><p class="small mute" id="inst-ios" hidden>iPhone、iPad：在 Safari 按下方的「分享」按鈕，選「加入主畫面」。</p></div>
   </div></section>
 </main>
 
@@ -207,6 +218,5 @@ label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:500
 <script src="excel.js"></script>
 <script src="store.js"></script>
 <script src="app.js"></script>
-<script>if ('serviceWorker' in navigator && !window.SW_OFF && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => { });</script>
 </body>
 </html>

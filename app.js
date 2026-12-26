@@ -700,5 +700,37 @@
       }
     });
   }
+  /* ---------- 裝到手機（PWA）、有新版提示（v2.3） ---------- */
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let installer = null;
+  const installUI = () => {
+    const app = standalone();
+    $('inst-go').hidden = app || !installer; $('inst-ios').hidden = app || !!installer || !isIos();
+    $('inst').hidden = $('inst-go').hidden && $('inst-ios').hidden;
+  };
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; installUI(); });
+  addEventListener('appinstalled', () => { installer = null; installUI(); toast('已經裝到手機，之後可以從桌面的「保養紀錄」打開。'); });
+  $('inst-go').onclick = async () => {
+    if (!installer) return;
+    const e = installer; installer = null; e.prompt();
+    try { await e.userChoice; } catch (x) { }
+    installUI();
+  };
+  installUI();
+  /* 新版的 sw.js 裝好後先等著，畫面上方顯示「有新版，點這裡更新」；按了才換新版並重新整理，免得打到一半被刷掉 */
+  if ('serviceWorker' in navigator && !window.SW_OFF && window.isSecureContext) {
+    const sw = navigator.serviceWorker; let asked = false;
+    sw.register('sw.js').then(reg => {
+      const show = () => { if (reg.waiting && sw.controller) $('upd').hidden = false; };
+      show();
+      reg.addEventListener('updatefound', () => { const w = reg.installing; if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') show(); }); });
+      const check = () => reg.update().catch(() => { });
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      setInterval(check, 60 * 60 * 1000);
+      $('upd-go').onclick = () => { asked = true; $('upd-go').disabled = true; if (reg.waiting) reg.waiting.postMessage('skip'); else location.reload(); };
+    }).catch(() => { });
+    sw.addEventListener('controllerchange', () => { if (asked) location.reload(); });
+  }
   start();
 }
