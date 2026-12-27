@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="3.1">
+<meta name="version" content="3.2">
 <title>汽機車保養紀錄</title>
 <meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
@@ -189,7 +189,7 @@ label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:500
 :root[data-theme=dark] .seg [aria-pressed=true],:root[data-theme=dark] .chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .seg [aria-pressed=true],:root:not([data-theme=light]) .chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}}
 .items>.line{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 12px;align-items:center;padding:8px 0}
-.line strong{display:block;font-weight:600}.line .small{display:block;font-weight:400}.line .btn{padding-inline:12px}
+.line strong{display:block;font-weight:600}.line .small{display:block;font-weight:400}.line .btn{padding-inline:12px}.line .acts2{display:flex;gap:6px}
 .items>.draft{display:grid;gap:14px;background:var(--panel);border-radius:10px;padding:16px;margin-block:10px;border:0}
 .items:has(>.draft:first-child){border-top:0}
 .draft>.hint:empty{display:none}

@@ -30,7 +30,9 @@
   let toastTimer;
   function toast(msg, act, fn) {
     clearTimeout(toastTimer);
-    const t = $('toast'); t.textContent = msg; t.hidden = false;
+    const t = $('toast'), host = [...document.querySelectorAll('dialog[open]')].pop() || document.body; // 表單開著時放進表單裡，才不會被蓋住
+    if (t.parentNode !== host) host.append(t);
+    t.textContent = msg; t.hidden = false;
     if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => { t.hidden = true; fn(); }; t.append(b); }
     toastTimer = setTimeout(() => { t.hidden = true; }, act ? 8000 : 3500);
   }
@@ -265,10 +267,30 @@
       const v = carOf(f.vid);
       if (l.item === L.LABOR || l.item === '其他' || tracks(f, v).some(p => p.item === l.item)) return `「${l.item}」已經在選單裡，直接選它就好。`;
       if (slots(f, v) < 1) return `這輛車的保養項目已經有 ${L.ITEM_MAX} 個。`;
-      f.newPlans = [...(f.newPlans || []), { item: l.item, km: Math.max(0, L.num(d.km) || 0), months: Math.max(0, Math.round(L.num(d.months) || 0)), on: true }];
+      const p = { item: l.item, km: Math.max(0, L.num(d.km) || 0), months: Math.max(0, Math.round(L.num(d.months) || 0)), on: true };
+      f.newPlans = [...(f.newPlans || []), p]; addPlan(v, p);
     }
     if (d.at == null) f.lines.push(l); else f.lines[d.at] = l;
     f.draft = null; return '';
+  }
+  /* v3.2 記一筆新增的保養項目：按「儲存這一項」就馬上加進車輛清單（不用等儲存整筆），車輛設定看得到、刪得掉；附「復原」 */
+  async function addPlan(v, p) {
+    const now = carOf(v.id) || v; if (L.listOf(now).some(q => q.item === p.item)) return;
+    try { await save('vehicles', { ...L.withList(now, [...L.listOf(now), p]), updated: Date.now() }); }
+    catch (e) { toast(why(e) + ' 這一項會在按「儲存整筆」時再存一次。'); return; }
+    toast(`已加進「${now.name}」的保養項目：${p.item}`, '復原', () => dropPlan(v.id, p.item));
+  }
+  async function dropPlan(vid, item) {
+    const v = carOf(vid); if (!v) return;
+    if (form && form.vid === vid) {
+      readForm(); form.newPlans = (form.newPlans || []).filter(p => p.item !== item);
+      if (form.lines) form.lines = form.lines.map(l => !l.custom && l.item === item ? { ...l, custom: true } : l);
+      if (form.draft && form.draft.pick === item) form.draft = { ...form.draft, pick: CUSTOM, name: item };
+    }
+    const map = { [item]: null }, changed = recs.map(r => L.retag(r, v, map)).filter(Boolean), now = Date.now();
+    try { await saveMany([['vehicles', v.id, { ...L.withList(v, L.listOf(v).filter(p => p.item !== item)), updated: now }], ...changed.map(r => ['records', r.id, { ...r, updated: now }])]); toast(`已從「${v.name}」的保養項目拿掉：${item}`); }
+    catch (e) { toast(why(e)); }
+    if (form && form.vid === vid && $('rec').open) drawForm();
   }
   const lineErr = m => { const e = $('line-err') || $('rec-err'); e.textContent = m; e.scrollIntoView({ block: 'nearest' }); };
   function lineDo(act, i) {
@@ -276,6 +298,11 @@
     if (act === 'save') { const m = commit(true); if (m) return lineErr(m); }
     else if (act === 'cancel') f.draft = null;
     else if (act === 'del') { f.lines.splice(f.draft.at, 1); f.draft = f.lines.length ? null : blank(); }
+    else if (act === 'drop') { // v3.2 每一行直接刪除，附「復原」
+      const [l] = f.lines.splice(i, 1), me = f;
+      if (f.draft && f.draft.at != null) { if (f.draft.at === i) f.draft = null; else if (f.draft.at > i) f.draft.at--; }
+      toast('已刪除這一項：' + l.item, '復原', () => { if (form !== me) return; readForm(); me.lines.splice(Math.min(i, me.lines.length), 0, l); if (me.draft && me.draft.at != null && me.draft.at >= i) me.draft.at++; total(); drawForm(); });
+    }
     else { const m = commit(false); if (m) return lineErr(m); f.draft = act === 'edit' ? toDraft(f.lines[i], i) : blank(); }
     total(); drawForm();
     const to = f.draft ? $('l-item') : $('rec-b').querySelector('[data-line=add]'); if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' }); }
@@ -295,9 +322,9 @@
         <button type="button" class="link small" data-line="manage">管理保養項目（改名、刪除、追蹤）</button>
         ${own ? inp('l-name', '項目名稱', d.name, 'maxlength="20" autocomplete="off"') : ''}${d.pick === TRACK ? `<div class="g2">${inp('l-km', '每幾公里提醒', d.km, NUM)}${inp('l-months', '每幾個月提醒', d.months, NUM)}</div>` : ''}${hint ? `<p class="hint">${hint}</p>` : ''}
         <div class="g2">${inp('l-amount', '金額（元）', d.amount, NUM)}${inp('l-note', '備註', d.note, 'autocomplete="off"')}</div><p class="hint warn" id="line-err" role="alert"></p>
-        <div class="acts">${d.at != null ? '<button type="button" class="btn bad" data-line="del">刪除</button>' : ''}${f.lines.length ? '<button type="button" class="btn" data-line="cancel">取消</button>' : ''}<button type="button" class="btn keep" data-line="save">儲存這一項</button></div></li>`;
+        <div class="acts">${d.at != null ? '<button type="button" class="btn bad" data-line="del">刪除</button>' : ''}<button type="button" class="btn" data-line="cancel">取消</button><button type="button" class="btn keep" data-line="save">儲存這一項</button></div></li>`;
     };
-    const row = (l, i) => d && d.at === i ? editor() : `<li class="line"><div><strong>${esc(l.item)}</strong>${l.note ? `<span class="small mute">${esc(l.note)}</span>` : ''}</div><span class="n">${l.amount == null ? '' : money(l.amount) + ' 元'}</span><button type="button" class="btn" data-line="edit" data-i="${i}" aria-label="修改${esc(l.item)}">修改</button></li>`;
+    const row = (l, i) => d && d.at === i ? editor() : `<li class="line"><div><strong>${esc(l.item)}</strong>${l.note ? `<span class="small mute">${esc(l.note)}</span>` : ''}</div><span class="n">${l.amount == null ? '' : money(l.amount) + ' 元'}</span><span class="acts2"><button type="button" class="btn" data-line="edit" data-i="${i}" aria-label="修改${esc(l.item)}">修改</button><button type="button" class="btn bad" data-line="drop" data-i="${i}" aria-label="刪除${esc(l.item)}">刪除</button></span></li>`;
     return `<div class="f">保養維修項目<ol class="list items">${f.lines.map(row).join('')}${d && d.at == null ? editor() : ''}</ol>${d ? '' : '<button type="button" class="btn" data-line="add">＋ 新增一項</button>'}</div>`;
   }
 
@@ -385,7 +412,7 @@
     if (toMine) $('c-mine').scrollIntoView({ block: 'start' });
   }
   /* v3.0 保養項目：rows＝畫面上的清單（照順序），was＝存在車輛裡的名稱，gone＝按了刪除、還沒存。
-     新車在還沒動過清單（auto）時，換車種會換成新車種的預設項目；已有的車不自動換，用「補上預設項目」 */
+     新車在還沒動過清單（auto）時，換車種會換成新車種的預設項目；已有的車不自動換（v3.2 起不再提供「補上預設項目」） */
   const preset = f => L.presetPlans(f).map(p => ({ ...p, on: true }));
   const sameRows = (a, b) => JSON.stringify(a.map(p => [p.item, +p.km || 0, +p.months || 0, !!p.on])) === JSON.stringify(b.map(p => [p.item, +p.km || 0, +p.months || 0, !!p.on]));
   function initRows(f) {
@@ -397,7 +424,7 @@
     if (f.isNew && f.auto) f.rows = preset(f);
     const K = { tax: '牌照稅、公路養管費', emission: '機車排氣定檢', inspect: '定期驗車', insurance: '保險到期', service: '保養週期' };
     const inspects = f.kind === 'car' || L.isHeavy(f), emits = f.kind === 'moto' && f.power !== 'ev';
-    const named = f.rows.filter(p => p.item || p.was).length, room = L.ITEM_MAX - f.rows.length, miss = f.isNew && f.auto ? [] : L.missingPresets(f, f.rows.filter(p => p.item));
+    const named = f.rows.filter(p => p.item || p.was).length, room = L.ITEM_MAX - f.rows.length;
     const others = cars.filter(c => c.id !== f.id);
     const row = (p, i) => {
       const name = !p.was || p.edit ? `<input aria-label="${p.was ? '「' + esc(p.was) + '」的新名稱' : '新項目名稱'}" id="pl-n${i}" maxlength="20" placeholder="${p.was ? esc(p.was) : '項目名稱'}" value="${esc(p.item)}" autocomplete="off">` : `<strong>${esc(p.item)}</strong>`;
@@ -417,7 +444,7 @@
         <div class="plan items4 small mute"><span>項目</span><span>公里</span><span>月</span><span>追蹤</span><span>排序</span></div>
         ${f.rows.map(row).join('')}
         <p class="small mute" id="c-count">共 ${named} 項，每輛車最多 ${L.ITEM_MAX} 項（不追蹤的也算）。</p>
-        <div class="acts" style="justify-content:flex-start">${room > 0 ? '<button type="button" class="btn" data-row-do="add">＋ 新增項目</button>' : ''}${miss.length && room > 0 ? `<button type="button" class="btn" data-row-do="fill">補上這個車種的預設項目（還沒有的 ${miss.length} 項）</button>` : ''}</div>
+        <div class="acts" style="justify-content:flex-start">${room > 0 ? '<button type="button" class="btn" data-row-do="add">＋ 新增項目</button>' : ''}</div>
         ${f.gone.length ? `<p class="hint warn">按「儲存車輛」後刪除：${f.gone.map((g, i) => `${esc(g.was)} <button type="button" class="link" data-row-do="undo" data-i="${i}" aria-label="不刪除${esc(g.was)}">不刪除</button>`).join('　')}</p>` : ''}</div>
       <div class="f">要顯示的提醒${Object.entries(K).filter(([k]) => (k !== 'emission' || emits) && (k !== 'inspect' || inspects)).map(([k, n]) => `<label class="c"><input type="checkbox" data-mute="${k}" ${(f.mute || []).includes(k) ? '' : 'checked'}>${n}</label>`).join('')}</div>
       ${f.isNew ? '' : `<label class="c"><input type="checkbox" id="c-arch" ${f.archived ? 'checked' : ''}>已賣掉或報廢，保留紀錄但不再提醒</label>`}<p class="hint warn" id="car-err" role="alert"></p>`;
@@ -438,7 +465,7 @@
     if (f.auto && !sameRows(before, f.rows)) f.auto = false;
     return f;
   }
-  /* 保養項目的按鈕：改名、不改名、刪除、不刪除、新增、補上預設（排順序用最右邊的把手，見下面「拖拉排序」） */
+  /* 保養項目的按鈕：改名、不改名、刪除、不刪除、新增（v3.2 拿掉「補上預設項目」；排順序用最右邊的把手，見下面「拖拉排序」） */
   function rowDo(act, i) {
     const f = readCar(), p = f.rows[i];
     if (act === 'rename') p.edit = true;
@@ -446,10 +473,9 @@
     else if (act === 'del') { f.rows.splice(i, 1); if (p.was) f.gone.push({ ...p, item: p.was, edit: false, at: i }); f.auto = false; }
     else if (act === 'undo') { const g = f.gone.splice(i, 1)[0]; f.rows.splice(Math.min(g.at, f.rows.length), 0, g); }
     else if (act === 'add') { f.rows.push({ item: '', km: '', months: '', on: true }); f.auto = false; }
-    else if (act === 'fill') { f.rows.push(...L.missingPresets(f, f.rows.filter(x => x.item)).slice(0, L.ITEM_MAX - f.rows.length).map(x => ({ ...x }))); f.auto = false; }
     drawCarForm();
     const at = act === 'add' ? f.rows.length - 1 : i;
-    const to = act === 'rename' || act === 'add' ? $('pl-n' + at) : act === 'fill' || act === 'undo' ? $('c-count') : null;
+    const to = act === 'rename' || act === 'add' ? $('pl-n' + at) : act === 'undo' ? $('c-count') : null;
     if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' }); }
   }
   /* v3.1 拖拉排序：只有每列最右邊的把手能拖。手指按住 0.3 秒、沒移動才開始（按下就滑＝照常捲動），滑鼠按住直接拖；
