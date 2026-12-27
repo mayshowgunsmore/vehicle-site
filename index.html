@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="3.3">
+<meta name="version" content="3.4">
 <title>汽機車保養紀錄</title>
 <meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
@@ -104,6 +104,9 @@ button.row:hover{background:var(--panel)}
 .big{font:600 44px/1.05 var(--num)}.big small{font-size:18px;font-weight:600}
 .pair{display:flex;flex-wrap:wrap;gap:18px 40px;margin-bottom:22px}
 .empty{background:var(--panel);border-radius:10px;padding:26px 22px;display:grid;gap:10px;justify-items:start}
+#home-cards{display:grid;gap:14px;margin-bottom:26px}
+a.btn{text-decoration:none}
+#home-cards:not(:has(>:not([hidden]))){display:none}
 .filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
 .filters>*{flex:1 1 140px}.filters>input{flex:2 1 260px}
 input,select,textarea{width:100%;min-height:46px;padding:9px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
@@ -112,7 +115,7 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark
 .day{font-weight:700;padding:20px 6px 6px;display:flex;justify-content:space-between}
 </style>
 <main class="wrap">
-  <section id="v-home" hidden><div id="home-note" class="empty" hidden style="margin-bottom:26px"></div><div class="cols">
+  <section id="v-home" hidden><div id="home-cards"><div id="home-exp" class="empty" hidden></div><div id="home-inst" class="empty" hidden><h3>裝到手機，打開更方便</h3><p>裝好後桌面會有「保養紀錄」圖示，打開就像 App，沒有網址列。</p><p id="hi-ios" hidden>iPhone、iPad：在 Safari 按下方的「分享」按鈕，選「加入主畫面」。</p><p id="hi-guest" hidden>你現在用訪客模式，瀏覽器和 App 的訪客資料是分開的。裝之前先到 Excel 頁匯出一份，裝好再匯入。</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn main" id="hi-go" hidden>安裝到手機</button><button class="btn" id="hi-no">不用了</button></div></div><div id="home-note" class="empty" hidden></div></div><div class="cols">
     <div><div class="head"><h2>接下來要處理</h2></div><div id="due"></div></div>
     <div><h2 style="margin-bottom:12px">花費</h2><div id="spent"></div><div class="head"><h3>最近的紀錄</h3><a href="#log" style="color:var(--key)">看全部</a></div><div id="recent"></div></div>
   </div></section>

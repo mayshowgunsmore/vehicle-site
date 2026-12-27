@@ -4,7 +4,7 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const money = n => Math.round(n).toLocaleString('zh-TW');
   const dec = (n, d = 1) => n.toLocaleString('zh-TW', { minimumFractionDigits: d, maximumFractionDigits: d });
-  const mem = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } } };
+  const mem = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } }, del(k) { try { localStorage.removeItem(k); } catch { } } };
   const VIEWS = ['home', 'log', 'stats', 'cars', 'excel'];
 
   let ready = { vehicles: false, records: false }, cars = [], recs = [];
@@ -92,7 +92,28 @@
   };
 
   /* ---------- 首頁 ---------- */
+  /* 訪客匯出提醒（v3.4）：訪客模式有資料時，從上次匯出（沒匯出過就從第一次有資料那天）算起 30 天沒匯出，首頁最上面放一張提醒卡；
+     按「之後再說」7 天後再出現，匯出後重新算。日期記在這台裝置的瀏覽器，沒有資料時把起算日拿掉。 */
+  const GX = { since: 'vr-gexp:since', last: 'vr-gexp:last', later: 'vr-gexp:later' }, GX_DAYS = 30, GX_LATER = 7;
+  function drawGuestExport() {
+    const box = $('home-exp'), t = L.today(), day = k => { const v = mem.get(k); return L.isDate(v) ? v : ''; };
+    let n = -1;
+    if (Store.guest && loaded()) {
+      if (!cars.length && !recs.length) mem.del(GX.since);
+      else {
+        if (!day(GX.since)) mem.set(GX.since, t);
+        const last = day(GX.last), later = day(GX.later), d = L.diffDays(last || day(GX.since) || t, t);
+        if (d >= GX_DAYS && !(later && later > t)) {
+          n = d;
+          box.innerHTML = `<h3>${last ? `已經 ${n} 天沒匯出 Excel` : `用訪客模式 ${n} 天了，還沒匯出過 Excel`}</h3><p>訪客模式的紀錄只存在這台裝置。iPhone 太久沒打開這個網站，可能會清掉這些資料，清掉就救不回來。匯出一份 Excel 存起來比較安全。</p><div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn main" href="#excel">去匯出 Excel</a><button class="btn" id="gx-later">之後再說</button></div>`;
+          $('gx-later').onclick = () => { mem.set(GX.later, L.addDays(t, GX_LATER)); drawGuestExport(); toast(`好，${GX_LATER} 天後再提醒你匯出。`); };
+        }
+      }
+    }
+    box.hidden = n < 0;
+  }
   function drawHome() {
+    drawGuestExport();
     const many = recs.length >= L.REC_WARN;
     $('home-note').hidden = !many;
     if (many) $('home-note').innerHTML = `<h3>紀錄已經有 ${money(recs.length)} 筆</h3><p>${Store.guest ? '訪客模式的紀錄只存在這台裝置，建議到 Excel 頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快。' : '建議到 Excel 頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快，也比較不會用完每天的免費額度。'}</p><a class="btn" href="#excel">去匯出 Excel</a>`;
@@ -629,6 +650,7 @@
       const buf = await X.build(await excelLib(), cars, recs, { from, to, vid: $('x-car').value, today: t });
       Store.download(`汽機車保養紀錄_${t.replace(/-/g, '')}.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       m.textContent = '已匯出。';
+      if (Store.guest) { mem.set(GX.last, t); mem.del(GX.later); }
     } catch (e) { m.textContent = e.message || '檔案沒有做成功，請再按一次。'; }
     $('x-go').disabled = false;
   }
@@ -767,7 +789,7 @@
     $('sync').textContent = g ? '訪客模式下資料無法同步，只存在這台裝置的這個瀏覽器。' : '全部紀錄都已經存進雲端。';
     $('acct-note').textContent = g ? '清除瀏覽器資料、用無痕模式、換瀏覽器，或太久沒打開這個網站（iPhone 大約 7 天），紀錄可能會不見，請定期匯出 Excel。加到主畫面再打開比較不會被清掉。之後改用 Google 帳號登入，可以把這些紀錄搬進帳號。' : ACCT_NOTE;
     $('out').textContent = g ? '改用 Google 帳號登入' : '登出';
-    $('g-clear').hidden = !g; guestButtons();
+    $('g-clear').hidden = !g; guestButtons(); installUI();
   }
   const guestCount = () => { const l = Store.guestList(); return { cars: l.filter(x => x[0] === 'vehicles').length, recs: l.filter(x => x[0] === 'records').length, list: l }; };
   const guestButtons = () => { $('g-move').hidden = Store.guest || !Store.email || !Store.guestList().length; };
@@ -824,19 +846,25 @@
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let installer = null;
+  /* 首頁小卡（v3.4）：手機和平板用瀏覽器打開、還沒裝成 App 才顯示；按「不用了」這台裝置就不再出現，Excel 頁的「裝到手機」照舊 */
+  const mobile = () => /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || isIos();
+  const INST_NO = 'vr-inst-no';
   const installUI = () => {
     const app = standalone();
     $('inst-go').hidden = app || !installer; $('inst-ios').hidden = app || !!installer || !isIos();
     $('inst').hidden = $('inst-go').hidden && $('inst-ios').hidden;
+    $('hi-go').hidden = $('inst-go').hidden; $('hi-ios').hidden = $('inst-ios').hidden; $('hi-guest').hidden = !Store.guest;
+    $('home-inst').hidden = $('inst').hidden || !mobile() || !!mem.get(INST_NO);
   };
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; installUI(); });
   addEventListener('appinstalled', () => { installer = null; installUI(); toast('已經裝到手機，之後可以從桌面的「保養紀錄」打開。'); });
-  $('inst-go').onclick = async () => {
+  $('inst-go').onclick = $('hi-go').onclick = async () => {
     if (!installer) return;
     const e = installer; installer = null; e.prompt();
     try { await e.userChoice; } catch (x) { }
     installUI();
   };
+  $('hi-no').onclick = () => { mem.set(INST_NO, '1'); installUI(); toast('之後想裝，可以到 Excel 頁的「裝到手機」。'); };
   installUI();
   /* 新版的 sw.js 裝好後先等著，畫面上方顯示「有新版，點這裡更新」；按了才換新版並重新整理，免得打到一半被刷掉 */
   if ('serviceWorker' in navigator && !window.SW_OFF && window.isSecureContext) {
