@@ -241,6 +241,11 @@
       s.used = Math.max(0, a, b);
       const nearKm = s.dueKm != null && s.left <= Math.min(500, s.km * 0.1), nearDay = s.due && diffDays(t, s.due) <= WARN_BEFORE.service;
       s.state = (s.dueKm != null && s.left < 0) || (s.due && s.due < t) ? 'over' : nearKm || nearDay ? 'now' : 'later';
+      /* 還剩多少（v3.6 起提醒和儀表板進度條共用）：公里和月數都有時用比較快到的那個 */
+      const kmFirst = s.dueKm != null && (!s.due || (s.state === 'over' ? s.left < 0 : a >= b));
+      s.text = kmFirst ? (s.left < 0 ? '超過 ' + (-s.left).toLocaleString() + ' 公里' : '還有 ' + s.left.toLocaleString() + ' 公里') : DAYS(diffDays(t, s.due));
+      s.both = s.dueKm != null && !!s.due;
+      s.sub = [s.dueKm != null ? s.dueKm.toLocaleString() + ' 公里' : '', s.due || ''].filter(Boolean).join(' 或 ') + (s.both ? '，先到為準' : '');
       return s;
     });
   }
@@ -261,14 +266,9 @@
     }
     for (const s of planStatus(v, all, t)) {
       if (!s.state) continue;
-      const bits = [];
-      if (s.dueKm != null) bits.push(s.dueKm.toLocaleString() + ' 公里');
-      if (s.due) bits.push(s.due);
-      const kmFirst = s.dueKm != null && (!s.due || (s.state === 'over' ? s.left < 0 : 1 - s.left / s.km >= diffDays(s.last.date, t) / Math.max(1, diffDays(s.last.date, s.due))));
       list.push({
         key: 'plan-' + s.item, kind: 'service', title: '更換或檢查' + s.item, state: s.state, due: s.due,
-        text: kmFirst ? (s.left < 0 ? '超過 ' + (-s.left).toLocaleString() + ' 公里' : '還有 ' + s.left.toLocaleString() + ' 公里') : DAYS(diffDays(t, s.due)),
-        sub: bits.join(' 或 ') + (bits.length > 1 ? '，先到為準' : ''),
+        text: s.text, sub: s.sub,
         sort: s.state === 'over' ? (s.due && s.due < t ? s.due : t) : s.due || addDays(t, s.state === 'now' ? 14 : 180),
         fill: { type: 'service', items: [s.item] }
       });

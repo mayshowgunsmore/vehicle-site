@@ -65,17 +65,14 @@
     if (sel && sel.archived) list.push(sel);
     $('plates').innerHTML = list.length ? (list.length > 1 ? `<button class="plate all" data-car="" aria-pressed="${!vid}"><b class="zh">全部</b><span>${list.length} 輛</span></button>` : '')
       + list.map(v => `<button class="plate ${L.plateStyle(v)}" data-car="${esc(v.id)}" aria-pressed="${v.id === vid}">${plateHtml(v)}<span>${esc(v.name)}</span></button>`).join('') : '';
-    $('plates').hidden = !list.length;
+    $('plates').hidden = !list.length || view === 'cars'; // 車輛頁已經有清單，不再放一排車牌（v3.6）
     $('dash').hidden = loaded() && list.length > 0 && view !== 'home'; // 其他頁把頁首縮小
     if (!loaded()) { $('dash').innerHTML = '<p>讀取紀錄中…</p>'; return; }
     if (!list.length) { $('dash').innerHTML = '<p style="font-size:20px;font-weight:600">先新增第一輛車，就能開始記錄。</p><button class="btn dark" data-do="car-new">新增車輛</button>'; return; }
-    let left = '';
+    let left = ''; // 選「全部」時只放「記一筆」，本月花費在首頁下方（v3.6）
     if (sel) {
       const s = String(L.odoNow(sel, recs)).split('.')[0].padStart(6, '0'); let lead = true;
       left = `<div><span style="font-weight:600">目前里程</span><div class="odo n" aria-label="${L.odoNow(sel, recs)} 公里">${[...s].map((c, i) => { if (c !== '0' || i === s.length - 1) lead = false; return `<i class="${lead ? 'z' : ''}">${c}</i>`; }).join('')}<u>公里</u></div></div>`;
-    } else {
-      const m = L.today().slice(0, 7), n = L.sum(scope().filter(r => r.date.startsWith(m)), L.cost);
-      left = `<div><span style="font-weight:600">全部車輛本月花費</span><div class="big">${money(n)} <small>元</small></div></div>`;
     }
     $('dash').innerHTML = left + '<button class="btn dark" data-do="add">記一筆</button>';
   }
@@ -110,17 +107,24 @@
         if (d >= GX_DAYS && !(later && later > t)) {
           n = d;
           box.innerHTML = `<h3>${last ? `已經 ${n} 天沒匯出 Excel` : `用訪客模式 ${n} 天了，還沒匯出過 Excel`}</h3><p>訪客模式的紀錄只存在這台裝置。iPhone 太久沒打開這個網站，可能會清掉這些資料，清掉就救不回來。匯出一份 Excel 存起來比較安全。</p><div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn main" href="#excel">去匯出 Excel</a><button class="btn" id="gx-later">之後再說</button></div>`;
-          $('gx-later').onclick = () => { mem.set(GX.later, L.addDays(t, GX_LATER)); drawGuestExport(); toast(`好，${GX_LATER} 天後再提醒你匯出。`); };
+          $('gx-later').onclick = () => { mem.set(GX.later, L.addDays(t, GX_LATER)); drawHome(); toast(`好，${GX_LATER} 天後再提醒你匯出。`); };
         }
       }
     }
     box.hidden = n < 0;
   }
+  /* 首頁和儀表板共用（v3.6）：花費都放本月、今年、全部，最近紀錄都放 5 筆 */
+  const RECENT = 5;
+  function spentHtml(list, t) {
+    const one = (n, what) => `<div><div class="big">${money(n)} <small>元</small></div><span class="mute">${what}</span></div>`;
+    return `<div class="pair trio">${one(L.sum(list.filter(r => r.date.startsWith(t.slice(0, 7))), L.cost), '本月')}${one(L.sum(list.filter(r => r.date.startsWith(t.slice(0, 4))), L.cost), '今年')}${one(L.sum(list, L.cost), '全部 ' + money(list.length) + ' 筆')}</div>`;
+  }
   function drawHome() {
     drawGuestExport();
-    const many = recs.length >= L.REC_WARN;
-    $('home-note').hidden = !many;
-    if (many) $('home-note').innerHTML = `<h3>紀錄已經有 ${money(recs.length)} 筆</h3><p>${Store.guest ? '訪客模式的紀錄只存在這台裝置，建議到 Excel 頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快。' : '建議到 Excel 頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快，也比較不會用完每天的免費額度。'}</p><a class="btn" href="#excel">去匯出 Excel</a>`;
+    const many = recs.length >= L.REC_WARN, gx = !$('home-exp').hidden;
+    if (many && gx) $('home-exp').querySelector('p').insertAdjacentHTML('afterend', `<p>紀錄也已經有 ${money(recs.length)} 筆，匯出後可以把不需要的舊紀錄刪掉，網站打開會比較快。</p>`); // 兩個原因併成一張卡
+    $('home-note').hidden = !many || gx;
+    if (many && !gx) $('home-note').innerHTML = `<h3>紀錄已經有 ${money(recs.length)} 筆</h3><p>${Store.guest ? '訪客模式的紀錄只存在這台裝置，建議到設定頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快。' : '建議到設定頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快，也比較不會用完每天的免費額度。'}</p><a class="btn" href="#excel">去匯出 Excel</a>`;
     const t = L.today(), list = (vid ? cars.filter(c => c.id === vid) : active()).flatMap(v => L.reminders(v, recs, t));
     const rank = { over: 0, now: 1, later: 2 }; list.sort((a, b) => rank[a.state] - rank[b.state] || (a.sort < b.sort ? -1 : 1));
     drawHome.list = list;
@@ -130,8 +134,8 @@
       : !list.length ? '<div class="empty"><h3>還沒有可以提醒的項目</h3><p>到「車輛」補上出廠年月、發照日期和保養週期，並記一次保養，就會開始計算。</p></div>'
         : none + `<ul class="list">${show.map((m, i) => `<li><button class="row" data-due="${i}"><strong>${esc(m.title)}</strong><span class="tag ${m.state}">${esc(m.text)}</span><span class="sub">${esc([vid ? '' : carOf(m.vid).name, m.sub].filter(Boolean).join('，'))}</span></button></li>`).join('')}</ul>` + (list.length > show.length ? `<button class="btn" data-do="all-due" style="margin-top:14px">再看 ${list.length - show.length} 項</button>` : '');
     const s = scope(), y = t.slice(0, 4), m = t.slice(0, 7);
-    $('spent').innerHTML = `<div class="pair"><div><div class="big">${money(L.sum(s.filter(r => r.date.startsWith(m)), L.cost))} <small>元</small></div><span class="mute">本月</span></div><div><div class="big">${money(L.sum(s.filter(r => r.date.startsWith(y)), L.cost))} <small>元</small></div><span class="mute">今年</span></div></div>`;
-    const last = [...s].sort(L.byDate).reverse().slice(0, 6);
+    $('spent').innerHTML = spentHtml(s, t);
+    const last = [...s].sort(L.byDate).reverse().slice(0, RECENT);
     $('recent').innerHTML = last.length ? `<ul class="list">${last.map(r => recRow(r, true)).join('')}</ul>` : '<p class="mute">還沒有紀錄。</p>';
   }
 
@@ -201,9 +205,18 @@
   }
 
   /* ---------- 車輛 ---------- */
+  /* 儀表板的保養進度條（v3.6）：照車輛設定的順序；綠＝還早、橘＝快到、紅＝超過，旁邊寫還剩多少；
+     公里和月數都有時只畫一條（用比較快到的）；沒設週期不畫條、只寫用了多久；點一列開「記一筆」帶入這一項 */
   function planHtml(v, t) {
     const all = L.planStatus(v, recs, t), on = all.filter(p => p.last), off = all.filter(p => !p.last);
-    return (on.length ? `<div class="plans">${on.map(p => `<div><div style="display:flex;justify-content:space-between;gap:10px"><strong>${esc(p.item)}</strong><span class="small mute">${every(p) || '沒設週期'}</span></div>${p.state ? `<div class="meter" style="margin:5px 0"><i class="${p.state}" style="width:${Math.min(100, p.used * 100)}%"></i></div>` : ''}<span class="small mute">已用 ${[p.run != null ? money(p.run) + ' 公里' : '', p.days >= 0 ? p.days + ' 天' : ''].filter(Boolean).join('、')}（${p.last.date} 更換）</span></div>`).join('')}</div>` : '')
+    const used = p => [p.run != null ? money(p.run) + ' 公里' : '', p.days >= 0 ? p.days + ' 天' : ''].filter(Boolean).join('、');
+    const one = p => {
+      const head = `<span class="ph"><strong>${esc(p.item)}</strong>${p.state ? `<span class="tag ${p.state}">${esc(p.text)}</span>` : '<span class="small mute">沒設週期</span>'}</span>`;
+      const bar = p.state ? `<span class="meter big" role="img" aria-label="${esc(p.item)}已用 ${Math.round(Math.min(1, p.used) * 100)}%，${esc(p.text)}"><i class="${p.state}" style="width:${Math.max(3, Math.min(100, p.used * 100))}%"></i></span>` : '';
+      const sub = `<span class="small mute">已用 ${used(p) || '0 天'}（${p.last.date} 更換）${p.state ? '，每 ' + every(p) + (p.both ? '，先到為準' : '') : ''}</span>`;
+      return v.archived ? `<li><div class="prow">${head}${bar}${sub}</div></li>` : `<li><button class="prow" data-pitem="${esc(p.item)}" data-pcar="${esc(v.id)}" aria-label="記一筆${esc(p.item)}">${head}${bar}${sub}</button></li>`;
+    };
+    return (on.length ? `<ul class="plans">${on.map(one).join('')}</ul>` : '')
       + (off.length ? `<p class="small mute">還沒記過，記一次後開始追蹤：${esc(off.map(p => p.item).join('、'))}</p>` : '')
       + (L.listOf(v).some(p => !p.on) ? `<p class="small mute">不追蹤、只做紀錄：${esc(L.listOf(v).filter(p => !p.on).map(p => p.item).join('、'))}</p>` : '');
   }
@@ -230,17 +243,17 @@
   function carDash(v) {
     const t = L.today(), mine = recs.filter(r => r.vid === v.id), y = t.slice(0, 4);
     const facts = [L.KIND[v.kind] + '，' + L.POWER[v.power] + (v.cc ? '，' + v.cc + 'cc' : ''), v.made ? '出廠 ' + v.made : '', v.reg ? '發照 ' + v.reg : '', money(L.odoNow(v, recs)) + ' 公里'].filter(Boolean);
-    const rank = { over: 0, now: 1, later: 2 }, due = v.archived ? [] : L.reminders(v, recs, t).sort((a, b) => rank[a.state] - rank[b.state] || (a.sort < b.sort ? -1 : 1));
+    const rank = { over: 0, now: 1, later: 2 }, due = v.archived ? [] : L.reminders(v, recs, t).filter(m => m.kind !== 'service').sort((a, b) => rank[a.state] - rank[b.state] || (a.sort < b.sort ? -1 : 1));
     drawCars.due = due;
-    const last = [...mine].sort(L.byDate).reverse().slice(0, 5), plans = planHtml(v, t);
+    const last = [...mine].sort(L.byDate).reverse().slice(0, RECENT), plans = planHtml(v, t);
     return `<p style="margin:0 0 6px"><a class="link" href="#cars">‹ 全部車輛</a></p>
       <div class="dash1">
       <div class="head" style="margin:0"><div><h2 style="margin:0">${esc(v.name)}${v.plate ? '　<span class="n">' + esc(v.plate) + '</span>' : ''}</h2><div class="facts mute">${facts.map(f => `<span>${esc(f)}</span>`).join('')}</div></div>
         <div class="acts">${v.archived ? '' : '<button class="btn main" data-do="add-here">記一筆</button>'}<button class="btn" data-edit="${esc(v.id)}">修改</button></div></div>
       ${v.archived ? '<p class="hint warn">這輛車已停用：紀錄都留著，但不再提醒。要再用的話按「修改」，取消勾選「已賣掉或報廢」。</p>' : !v.made || !v.reg ? '<p class="hint warn">還沒填出廠年月或發照日期，驗車和排氣定檢不會提醒。</p>' : ''}
-      ${v.archived ? '' : `<section><h3>提醒</h3>${due.length ? `<ul class="list">${due.map((m, i) => `<li><button class="row" data-cdue="${i}"><strong>${esc(m.title)}</strong><span class="tag ${m.state}">${esc(m.text)}</span><span class="sub">${esc(m.sub || '')}</span></button></li>`).join('')}</ul>` : '<p class="mute">還沒有可以提醒的項目。補上出廠年月、發照日期和保養週期，並記一次保養，就會開始計算。</p>'}</section>`}
+      ${v.archived ? '' : `<section><h3>提醒</h3>${due.length ? `<ul class="list">${due.map((m, i) => `<li><button class="row" data-cdue="${i}"><strong>${esc(m.title)}</strong><span class="tag ${m.state}">${esc(m.text)}</span><span class="sub">${esc(m.sub || '')}</span></button></li>`).join('')}</ul>` : '<p class="mute">目前沒有要提醒的事。</p>'}</section>`}
       <section><h3>保養進度</h3>${plans || '<p class="mute">還沒有保養項目，按「修改」新增。</p>'}</section>
-      <section><h3>花費</h3><div class="pair"><div><div class="big">${money(L.sum(mine.filter(r => r.date.startsWith(y)), L.cost))} <small>元</small></div><span class="mute">今年</span></div><div><div class="big">${money(L.sum(mine, L.cost))} <small>元</small></div><span class="mute">全部 ${money(mine.length)} 筆紀錄</span></div></div></section>
+      <section><h3>花費</h3>${spentHtml(mine, t)}</section>
       <section><h3>最近紀錄</h3>${last.length ? `<ul class="list">${last.map(r => recRow(r, true, true)).join('')}</ul>` + (mine.length > last.length ? `<button class="btn" data-do="log-here" style="margin-top:14px">看這輛的全部 ${money(mine.length)} 筆紀錄</button>` : '') : '<p class="mute">還沒有紀錄。</p>'}</section>
       </div>`;
   }
@@ -317,7 +330,8 @@
   function initLines() {
     const f = form; if (f.lines && f.draft !== undefined) return;
     f.lines = f.isNew ? [] : L.fixLines(L.linesOf(f), L.serviceItems(carOf(f.vid)));
-    f.draft = f.lines.length ? null : blank();
+    const pre = f.isNew && (f.items || []).find(x => L.serviceItems(carOf(f.vid)).includes(x)); // 從提醒或進度條點進來：第一項先選好（v3.6）
+    f.draft = f.lines.length ? null : { ...blank(), pick: pre || '' };
     const s = L.lineSum(f.lines); f.auto = L.num(f.amount) == null || s === +f.amount;
     if (f.auto) f.amount = s ?? '';
   }
@@ -513,7 +527,7 @@
       <div class="g2">${inp('c-made', '出廠年月', f.made, 'type="month" placeholder="2020-05"')}${inp('c-reg', '發照日期', f.reg, 'type="date"')}</div><p class="hint">兩個日期都在行照上，用來計算${inspects ? '驗車' : ''}${inspects && emits ? '和' : ''}${emits ? '排氣定檢' : ''}${inspects || emits ? '時間' : '領牌年度'}。</p>
       ${inspects ? inp('c-insp', '下次指定檢驗日（選填）', f.insp, 'type="date"', '<span class="hint">行照上的日期和網站算的不同時才填。</span>') : ''}
       ${inp('c-odo0', '開始記錄時的里程（公里）', f.odo0, NUM)}
-      <div class="f" id="c-mine" data-sort="rows">保養項目<span class="hint">保養維修的選單照這個順序，按住每列最右邊的 ≡ 拖拉就能排順序。勾「追蹤」才會提醒，里程和月數先到的先提醒，都填 0 就只顯示用了多久。先放常見的參考值，請照你的車主手冊修改。改名時舊紀錄一起改；刪除後舊紀錄的這一項改成「其他」，名稱和金額都留著。</span>
+      <div class="f" id="c-mine" data-sort="rows">保養項目<span class="hint">按住右邊的 ≡ 拖拉排順序，保養維修的選單也照這個順序。勾「追蹤」才會提醒，公里和月數先到的先提醒，週期請照車主手冊修改。</span>
         ${f.isNew && others.length ? `<label>清單從哪裡來（選填）<select id="c-copy"><option value="">照車種的預設項目</option>${others.map(c => `<option value="${esc(c.id)}" ${f.copy === c.id ? 'selected' : ''}>複製「${esc(c.name)}」的清單</option>`).join('')}</select></label>` : ''}
         <div class="plan items4 small mute"><span>項目</span><span>公里</span><span>月</span><span>追蹤</span><span>排序</span></div>
         ${f.rows.map(row).join('')}
@@ -763,6 +777,7 @@
     if (d.car != null) { vid = d.car; mem.set('vid', vid); shown = 60; draw(); }
     else if (d.rec) { const r = recs.find(x => x.id === d.rec); if (r) openRec(JSON.parse(JSON.stringify(r))); }
     else if (d.due || d.cdue) { const m = d.due ? drawHome.list[+d.due] : drawCars.due[+d.cdue]; const r = m && recs.find(x => x.id === m.rec); if (r) openRec(JSON.parse(JSON.stringify(r))); else if (m && m.fill) openRec({ ...m.fill, vid: m.vid }); }
+    else if (d.pitem != null) { const v = carOf(d.pcar); if (v && !v.archived) openRec({ type: 'service', items: [d.pitem], vid: v.id }); }
     else if (d.edit) openCar(carOf(d.edit));
     else if (d.bar) $('bar-read').textContent = d.bar;
     else if (d.line === 'auto') { readForm(); form.auto = true; total(); hints(); }
@@ -886,7 +901,7 @@
   }
   $('g-move').onclick = () => offerMove(true);
   $('g-clear').onclick = async () => {
-    if (!await ask('清除訪客資料', '這台裝置上用訪客模式記的車和紀錄都會刪掉，沒辦法復原。建議先到 Excel 頁匯出一份備份。', '清除並回到登入畫面')) return;
+    if (!await ask('清除訪客資料', '這台裝置上用訪客模式記的車和紀錄都會刪掉，沒辦法復原。建議先到設定頁匯出一份備份。', '清除並回到登入畫面')) return;
     Store.clearGuest(); Store.leaveGuest();
   };
   $('out').onclick = async () => {
@@ -918,7 +933,7 @@
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let installer = null;
-  /* 首頁小卡（v3.4）：手機和平板用瀏覽器打開、還沒裝成 App 才顯示；按「不用了」這台裝置就不再出現，Excel 頁的「裝到手機」照舊 */
+  /* 首頁小卡（v3.4）：手機和平板用瀏覽器打開、還沒裝成 App 才顯示；按「不用了」這台裝置就不再出現，設定頁的「裝到手機」照舊 */
   const mobile = () => /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || isIos();
   const INST_NO = 'vr-inst-no';
   const installUI = () => {
@@ -936,7 +951,7 @@
     try { await e.userChoice; } catch (x) { }
     installUI();
   };
-  $('hi-no').onclick = () => { mem.set(INST_NO, '1'); installUI(); toast('之後想裝，可以到 Excel 頁的「裝到手機」。'); };
+  $('hi-no').onclick = () => { mem.set(INST_NO, '1'); installUI(); toast('之後想裝，可以到設定頁的「裝到手機」。'); };
   installUI();
   /* 新版的 sw.js 裝好後先等著，畫面上方顯示「有新版，點這裡更新」；按了才換新版並重新整理，免得打到一半被刷掉 */
   if ('serviceWorker' in navigator && !window.SW_OFF && window.isSecureContext) {

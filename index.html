@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="3.5">
+<meta name="version" content="3.6">
 <title>汽機車保養紀錄</title>
 <meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
@@ -20,7 +20,7 @@
   --bg:light-dark(#ffffff,#1b1d20);--panel:light-dark(#f3f3f1,#272a2e);--ink:light-dark(#1b1d20,#f1f1ee);
   --mute:light-dark(#5a5e64,#adb1b7);--line:light-dark(#d9dad7,#3b3f45);--road:#2a2d31;
   --brake:light-dark(#b8141b,#ff8078);--brake-bg:light-dark(#fde6e4,#48211f);
-  --key:light-dark(#b34700,#ff9a52);--key-bg:light-dark(#ffe9d8,#46301f);
+  --ok:light-dark(#0b7a43,#4fc483);--key:light-dark(#b34700,#ff9a52);--key-bg:light-dark(#ffe9d8,#46301f);
   --num:"Barlow Semi Condensed","PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -83,7 +83,7 @@ body.locked nav,body.locked main,body.locked #plates,body.locked #dash,body.lock
   <div class="lane"></div>
 </header>
 <nav aria-label="頁面"><div class="wrap">
-  <a href="#home">首頁</a><a href="#log">紀錄</a><a href="#stats">統計</a><a href="#cars">車輛</a><a href="#excel">Excel</a>
+  <a href="#home">首頁</a><a href="#log">紀錄</a><a href="#stats">統計</a><a href="#cars">車輛</a><a href="#excel">設定</a>
 </div></nav>
 <div id="msg" hidden role="status"><div class="wrap"></div></div>
 <section id="gate" aria-live="polite"><div class="wrap"><h2>載入中…</h2></div></section>
@@ -103,6 +103,7 @@ button.row:hover{background:var(--panel)}
 .tag.over{background:var(--brake-bg);color:var(--brake)}.tag.now{background:var(--key-bg);color:var(--key)}
 .big{font:600 44px/1.05 var(--num)}.big small{font-size:18px;font-weight:600}
 .pair{display:flex;flex-wrap:wrap;gap:18px 40px;margin-bottom:22px}
+.pair.trio{display:grid;grid-template-columns:repeat(3,minmax(0,max-content));gap:12px clamp(16px,5vw,40px)}.trio .big{font-size:clamp(24px,7.5vw,44px)}.trio .big small{font-size:15px}
 .empty{background:var(--panel);border-radius:10px;padding:26px 22px;display:grid;gap:10px;justify-items:start}
 #home-cards{display:grid;gap:14px;margin-bottom:26px}
 a.btn{text-decoration:none}
@@ -115,7 +116,7 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark
 .day{font-weight:700;padding:20px 6px 6px;display:flex;justify-content:space-between}
 </style>
 <main class="wrap">
-  <section id="v-home" hidden><div id="home-cards"><div id="home-exp" class="empty" hidden></div><div id="home-inst" class="empty" hidden><h3>裝到手機，打開更方便</h3><p>裝好後桌面會有「保養紀錄」圖示，打開就像 App，沒有網址列。</p><p id="hi-ios" hidden>iPhone、iPad：在 Safari 按下方的「分享」按鈕，選「加入主畫面」。</p><p id="hi-guest" hidden>你現在用訪客模式，瀏覽器和 App 的訪客資料是分開的。裝之前先到 Excel 頁匯出一份，裝好再匯入。</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn main" id="hi-go" hidden>安裝到手機</button><button class="btn" id="hi-no">不用了</button></div></div><div id="home-note" class="empty" hidden></div></div><div class="cols">
+  <section id="v-home" hidden><div id="home-cards"><div id="home-exp" class="empty" hidden></div><div id="home-inst" class="empty" hidden><h3>裝到手機，打開更方便</h3><p>裝好後桌面會有「保養紀錄」圖示，打開就像 App，沒有網址列。</p><p id="hi-ios" hidden>iPhone、iPad：在 Safari 按下方的「分享」按鈕，選「加入主畫面」。</p><p id="hi-guest" hidden>你現在用訪客模式，瀏覽器和 App 的訪客資料是分開的。裝之前先到設定頁匯出一份，裝好再匯入。</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn main" id="hi-go" hidden>安裝到手機</button><button class="btn" id="hi-no">不用了</button></div></div><div id="home-note" class="empty" hidden></div></div><div class="cols">
     <div><div class="head"><h2>接下來要處理</h2></div><div id="due"></div></div>
     <div><h2 style="margin-bottom:12px">花費</h2><div id="spent"></div><div class="head"><h3>最近的紀錄</h3><a href="#log" style="color:var(--key)">看全部</a></div><div id="recent"></div></div>
   </div></section>
@@ -221,7 +222,10 @@ body.dragging,body.dragging *{user-select:none;-webkit-user-select:none;cursor:g
 .dash1{display:grid;gap:30px}.dash1 h3{margin:0 0 12px}
 .facts{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:6px}
 .meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.meter i{display:block;height:100%;background:var(--mute)}.meter i.now{background:var(--cone)}.meter i.over{background:var(--brake)}
-.plans{display:grid;gap:14px 34px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.plans{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:4px 34px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.prow{display:grid;gap:6px;width:100%;padding:10px 6px;border:0;background:none;text-align:start;color:inherit;border-radius:8px}button.prow:hover{background:var(--panel)}
+.prow .ph{display:flex;justify-content:space-between;align-items:center;gap:10px}.prow .ph strong{overflow-wrap:anywhere}.prow .tag{white-space:nowrap}
+.meter.big{display:block;height:14px;border-radius:7px}.meter i.later{background:var(--ok)}
 </style>
 <dialog id="rec" class="sheet" aria-labelledby="rec-t"><form method="dialog" novalidate><div class="top"><h2 id="rec-t"></h2><button type="button" class="btn" data-do="close">取消</button></div><div class="body" id="rec-b"></div><div class="foot"><button type="button" class="btn bad" id="rec-del">刪除</button><button class="btn main" id="rec-save">儲存</button></div></form></dialog>
 <dialog id="car" class="sheet" aria-labelledby="car-t"><form method="dialog" novalidate><div class="top"><h2 id="car-t"></h2><button type="button" class="btn" data-do="close">取消</button></div><div class="body" id="car-b"></div><div class="foot"><button type="button" class="btn bad" id="car-del">刪除</button><button class="btn main" id="car-save">儲存車輛</button></div></form></dialog>
