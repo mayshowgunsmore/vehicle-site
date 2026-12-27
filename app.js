@@ -210,7 +210,8 @@
 
   /* ---------- 車輛 ---------- */
   /* 儀表板的保養進度條（v3.6）：照車輛設定的順序；綠＝還早、橘＝快到、紅＝超過，旁邊寫還剩多少；
-     公里和月數都有時只畫一條（用比較快到的）；沒設週期不畫條、只寫用了多久；點一列開「記一筆」帶入這一項 */
+     公里和月數都有時只畫一條（用比較快到的）；沒設週期不畫條、只寫用了多久；
+     點一列打開這一項最近一次更換的那筆紀錄（v3.8，停用的車也能點），視窗裡標出這一項、可以「記一筆新的」 */
   function planHtml(v, t) {
     const all = L.planStatus(v, recs, t), on = all.filter(p => p.last), off = all.filter(p => !p.last);
     const used = p => [p.run != null ? money(p.run) + ' 公里' : '', p.days >= 0 ? p.days + ' 天' : ''].filter(Boolean).join('、');
@@ -218,9 +219,9 @@
       const head = `<span class="ph"><strong>${esc(p.item)}</strong>${p.state ? `<span class="tag ${p.state}">${esc(p.text)}</span>` : '<span class="small mute">沒設週期</span>'}</span>`;
       const bar = p.state ? `<span class="meter big" role="img" aria-label="${esc(p.item)}已用 ${Math.round(Math.min(1, p.used) * 100)}%，${esc(p.text)}"><i class="${p.state}" style="width:${Math.max(3, Math.min(100, p.used * 100))}%"></i></span>` : '';
       const sub = `<span class="small mute">已用 ${used(p) || '0 天'}（${p.last.date} 更換）${p.state ? '，每 ' + every(p) + (p.both ? '，先到為準' : '') : ''}</span>`;
-      return v.archived ? `<li><div class="prow">${head}${bar}${sub}</div></li>` : `<li><button class="prow" data-pitem="${esc(p.item)}" data-pcar="${esc(v.id)}" aria-label="記一筆${esc(p.item)}">${head}${bar}${sub}</button></li>`;
+      return `<li><button class="prow" data-plast="${esc(p.last.id)}" data-pitem="${esc(p.item)}" aria-label="看${esc(p.item)}最近一次的紀錄（${p.last.date}），${esc(p.state ? p.text : '沒設週期')}">${head}${bar}${sub}</button></li>`;
     };
-    return (on.length ? `<ul class="plans">${on.map(one).join('')}</ul>` : '')
+    return (on.length ? `<p class="small mute" style="margin:0 0 4px">點一列看最近一次的紀錄</p><ul class="plans">${on.map(one).join('')}</ul>` : '')
       + (off.length ? `<p class="small mute">還沒記過，記一次後開始追蹤：${esc(off.map(p => p.item).join('、'))}</p>` : '')
       + (L.listOf(v).some(p => !p.on) ? `<p class="small mute">不追蹤、只做紀錄：${esc(L.listOf(v).filter(p => !p.on).map(p => p.item).join('、'))}</p>` : '');
   }
@@ -317,7 +318,8 @@
     if (!form.vid) form.vid = vid || (carOf(mem.get('lastCar')) && !carOf(mem.get('lastCar')).archived ? mem.get('lastCar') : active()[0].id);
     if (!form.type) form.type = 'fuel';
     if (form.isNew) recall();
-    drawForm(); $('rec').showModal();
+    drawForm(); if (!$('rec').open) $('rec').showModal(); else $('rec-b').scrollTop = 0;
+    const hit = form.focus && $('rec-b').querySelector('.line.hit'); if (hit) hit.scrollIntoView({ block: 'nearest' });
   }
   /* 帶入同一輛車、同一類上次的店家和油品 */
   function recall() {
@@ -419,7 +421,8 @@
         <div class="g2">${inp('l-amount', '金額（元）', d.amount, NUM)}${inp('l-note', '備註', d.note, 'autocomplete="off"')}</div><p class="hint warn" id="line-err" role="alert"></p>
         <div class="acts">${d.at != null ? '<button type="button" class="btn bad" data-line="del">刪除</button>' : ''}<button type="button" class="btn" data-line="cancel">取消</button><button type="button" class="btn keep" data-line="save">儲存這一項</button></div></li>`;
     };
-    const row = (l, i) => d && d.at === i ? editor() : `<li class="line"><div><strong>${esc(l.item)}</strong>${l.note ? `<span class="small mute">${esc(l.note)}</span>` : ''}</div><span class="n">${l.amount == null ? '' : money(l.amount) + ' 元'}</span><span class="acts2"><button type="button" class="btn" data-line="edit" data-i="${i}" aria-label="修改${esc(l.item)}">修改</button><button type="button" class="btn bad" data-line="drop" data-i="${i}" aria-label="刪除${esc(l.item)}">刪除</button></span></li>`;
+    const hit = l => f.focus && !f.isNew && !l.custom && l.item === f.focus.item; // 從儀表板保養進度點進來：標出這一項（v3.8）
+    const row = (l, i) => d && d.at === i ? editor() : `<li class="line${hit(l) ? ' hit' : ''}"><div><strong>${esc(l.item)}</strong>${l.note ? `<span class="small mute">${esc(l.note)}</span>` : ''}</div><span class="n">${l.amount == null ? '' : money(l.amount) + ' 元'}</span><span class="acts2"><button type="button" class="btn" data-line="edit" data-i="${i}" aria-label="修改${esc(l.item)}">修改</button><button type="button" class="btn bad" data-line="drop" data-i="${i}" aria-label="刪除${esc(l.item)}">刪除</button></span></li>`;
     return `<div class="f">保養維修項目<ol class="list items">${f.lines.map(row).join('')}${d && d.at == null ? editor() : ''}</ol>${d ? '' : '<button type="button" class="btn" data-line="add">＋ 新增一項</button>'}</div>`;
   }
 
@@ -441,7 +444,9 @@
     $('rec-t').textContent = f.isNew ? '記一筆' : '修改紀錄';
     $('rec-del').hidden = f.isNew;
     $('rec-save').textContent = f.isNew ? f.type === 'service' ? '儲存整筆' : '儲存' : '儲存修改';
-    $('rec-b').innerHTML = `<div class="seg" data-seg>${L.SPEND.map(k => [k, L.TYPES[k]]).map(([k, n]) => `<button type="button" data-type="${k}" aria-pressed="${k === f.type}">${k === 'fuel' ? L.fuelName(v) : n}</button>`).join('')}</div>
+    const fo = !f.isNew && f.focus, fv = fo && carOf(fo.vid);
+    const lead = fo ? `<div class="hint focus"><span>這是最近一次更換「${esc(fo.item)}」的紀錄。</span>${fv && !fv.archived ? `<button type="button" class="btn" data-do="again">記一筆新的${esc(fo.item)}</button>` : ''}</div>` : '';
+    $('rec-b').innerHTML = `${lead}<div class="seg" data-seg>${L.SPEND.map(k => [k, L.TYPES[k]]).map(([k, n]) => `<button type="button" data-type="${k}" aria-pressed="${k === f.type}">${k === 'fuel' ? L.fuelName(v) : n}</button>`).join('')}</div>
       <div class="g2"><label>車輛<select id="r-vid">${cars.filter(c => !c.archived || c.id === f.vid).map(c => `<option value="${esc(c.id)}" ${c.id === f.vid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>${inp('r-date', f.type === 'insurance' || f.type === 'tax' ? '繳費日期' : '日期', f.date, 'type="date"')}</div>
       ${body}<label>備註<textarea id="r-note">${esc(f.note)}</textarea></label><p class="hint warn" id="rec-err" role="alert"></p>`;
     hints();
@@ -827,7 +832,7 @@
     if (d.car != null) { vid = d.car; mem.set('vid', vid); shown = 60; draw(); }
     else if (d.rec || d.orec) { const r = recs.find(x => x.id === (d.rec || d.orec)); if (r && d.orec) $('odo').close(); if (r) (L.isOdo(r) ? openOdo(r.vid, r) : openRec(JSON.parse(JSON.stringify(r)))); }
     else if (d.due || d.cdue) { const m = d.due ? drawHome.list[+d.due] : drawCars.due[+d.cdue]; const r = m && recs.find(x => x.id === m.rec); if (r) openRec(JSON.parse(JSON.stringify(r))); else if (m && m.fill) openRec({ ...m.fill, vid: m.vid }); }
-    else if (d.pitem != null) { const v = carOf(d.pcar); if (v && !v.archived) openRec({ type: 'service', items: [d.pitem], vid: v.id }); }
+    else if (d.plast) { const r = recs.find(x => x.id === d.plast); if (r) openRec({ ...JSON.parse(JSON.stringify(r)), focus: { item: d.pitem, vid: r.vid } }); }
     else if (d.edit) openCar(carOf(d.edit));
     else if (d.bar) $('bar-read').textContent = d.bar;
     else if (d.line === 'auto') { readForm(); form.auto = true; total(); hints(); }
@@ -836,7 +841,7 @@
     else if (d.line) lineDo(d.line, +d.i);
     else if (d.type) { readForm(); if (form.type === 'service' && d.type !== 'service' && form.auto) form.amount = ''; form.type = d.type; if (form.isNew) { form.shop = ''; form.items = null; form.item = null; } recall(); drawForm(); }
     else if (d.v != null) pick(b);
-    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); }, 'add-here': () => openRec({ vid: carPage }), odo: () => openOdo(vid), 'odo-here': () => openOdo(carPage), 'log-here': () => { vid = carPage; mem.set('vid', vid); location.hash = '#log'; } }[d.do] || (() => { }))();
+    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); }, 'add-here': () => openRec({ vid: carPage }), again: () => { const fo = form && form.focus, v = fo && carOf(fo.vid); if (v && !v.archived) openRec({ type: 'service', items: [fo.item], vid: v.id }); }, odo: () => openOdo(vid), 'odo-here': () => openOdo(carPage), 'log-here': () => { vid = carPage; mem.set('vid', vid); location.hash = '#log'; } }[d.do] || (() => { }))();
   });
   function pick(b) {
     const box = b.parentElement, key = box.dataset.chips, inCar = $('car').contains(b);

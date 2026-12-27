@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="3.7">
+<meta name="version" content="3.8">
 <title>汽機車保養紀錄</title>
 <meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
@@ -189,6 +189,8 @@ dialog form{display:flex;flex-direction:column;max-height:min(100dvh,900px)}
 label,.f{display:grid;gap:5px;align-content:start;font-weight:600}label>input,label>select,label>textarea{font-weight:400}
 label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:500}
 .hint{font-size:14px;font-weight:400;color:var(--mute)}.hint.warn{color:var(--brake);font-weight:600}
+.hint.focus{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;background:var(--panel);border-radius:10px;padding:10px 12px;color:inherit}
+.items>.line.hit{background:var(--panel);border-radius:8px;padding-inline:10px;box-shadow:inset 3px 0 0 var(--cone)}
 .seg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}@media(max-width:600px){.seg{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .seg button,.chips button{min-height:44px;padding:6px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:7px}
