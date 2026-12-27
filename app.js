@@ -10,6 +10,7 @@
   let ready = { vehicles: false, records: false }, cars = [], recs = [];
   let vid = mem.get('vid') || '', view = 'home', shown = 60, allDue = false;
   let form = null, carForm = null; // 正在填的表單
+  let carPage = '', carSort = null, carMark = null; // 車輛頁正在看的那一輛（#cars/<編號>）、車輛清單的拖拉
 
   /* ---------- 存檔 ---------- */
   const why = e => {
@@ -48,6 +49,9 @@
   const every = p => [+p.km && money(+p.km) + ' 公里', +p.months && p.months + ' 個月'].filter(Boolean).join('或 ');
   const carOf = id => cars.find(c => c.id === id);
   const active = () => cars.filter(c => !c.archived);
+  /* 車輛順序（v3.5）：存在每輛車的 ord，車輛頁拖拉排；停用的車固定排在最後，只在停用的車之間排 */
+  const byOrd = (a, b) => !!a.archived - !!b.archived || ((a.ord ?? Infinity) - (b.ord ?? Infinity)) || (a.created || 0) - (b.created || 0);
+  const nextOrd = () => cars.reduce((m, c) => c.ord != null && c.ord > m ? c.ord : m, -1) + 1;
   const scope = () => vid ? recs.filter(r => r.vid === vid) : recs.filter(r => carOf(r.vid));
   const loaded = () => ready.vehicles && ready.records;
 
@@ -85,9 +89,9 @@
     return X.label(r) || L.TYPES[r.type];
   }
   /* 列表：標題是類別，小字是里程、店家、備註；三個都沒填才寫內容，免得分不出是哪一筆 */
-  const recRow = (r, withDate) => {
+  const recRow = (r, withDate, one) => {
     const v = carOf(r.vid), info = [L.num(r.odo) != null ? money(+r.odo) + ' 公里' : '', r.shop || r.company, r.note].filter(Boolean);
-    const sub = [withDate ? r.date : '', !vid && v ? v.name : '', ...(info.length ? info : [title(r)])].filter(Boolean);
+    const sub = [withDate ? r.date : '', !vid && !one && v ? v.name : '', ...(info.length ? info : [title(r)])].filter(Boolean);
     return `<li><button class="row" data-rec="${esc(r.id)}"><strong>${r.type === 'fuel' && v ? L.fuelName(v) : L.TYPES[r.type]}</strong><span class="r n">${r.type === 'tax' && r.paid === false ? '未繳 ' : ''}${L.num(r.amount) == null ? '' : money(+r.amount) + ' 元'}</span><span class="sub">${esc(sub.join('，'))}</span></button></li>`;
   };
 
@@ -203,17 +207,61 @@
       + (off.length ? `<p class="small mute">還沒記過，記一次後開始追蹤：${esc(off.map(p => p.item).join('、'))}</p>` : '')
       + (L.listOf(v).some(p => !p.on) ? `<p class="small mute">不追蹤、只做紀錄：${esc(L.listOf(v).filter(p => !p.on).map(p => p.item).join('、'))}</p>` : '');
   }
+  /* 車輛頁（v3.5）：清單只放車名和車牌，右邊「修改」和 ≡（拖拉排順序）；點車名進到那一輛的儀表板（#cars/<編號>） */
+  const GRIP = '<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   function drawCars() {
-    const t = L.today(), over = cars.length >= L.CAR_MAX;
-    document.querySelector('#v-cars .head [data-do=car-new]').disabled = over;
-    $('cars-full').hidden = !over; $('cars-full').textContent = over ? full() : '';
-    $('cars').innerHTML = cars.length ? [...cars].sort((a, b) => !!a.archived - !!b.archived).map(v => {
-      const facts = [L.KIND[v.kind] + '，' + L.POWER[v.power] + (v.cc ? '，' + v.cc + 'cc' : ''), v.made ? '出廠 ' + v.made : '', v.reg ? '發照 ' + v.reg : '', money(L.odoNow(v, recs)) + ' 公里'].filter(Boolean);
-      const miss = !v.made || !v.reg;
-      return `<article class="car"><div class="head" style="margin:0"><div><h3>${esc(v.name)}${v.plate ? '　<span class="n">' + esc(v.plate) + '</span>' : ''}${v.archived ? '（已停用）' : ''}</h3><div class="facts mute">${facts.map(f => `<span>${esc(f)}</span>`).join('')}</div></div><button class="btn" data-edit="${esc(v.id)}">修改</button></div>
-        ${miss && !v.archived ? '<p class="hint warn">還沒填出廠年月或發照日期，驗車和排氣定檢不會提醒。</p>' : ''}
-        ${planHtml(v, t)}</article>`;
-    }).join('') : '<div class="empty"><h3>還沒有車輛</h3><p>每輛車分開記錄，提醒也會照車種和車齡計算。</p><button class="btn main" data-do="car-new">新增車輛</button></div>';
+    const one = carPage && carOf(carPage);
+    if (carPage && !one) { carPage = ''; history.replaceState(null, '', '#cars'); }
+    const over = cars.length >= L.CAR_MAX;
+    $('cars-head').hidden = !!one;
+    document.querySelector('#cars-head [data-do=car-new]').disabled = over;
+    $('cars-full').hidden = !over || !!one; $('cars-full').textContent = over ? full() : '';
+    if (one) { $('cars').innerHTML = carDash(one); return; }
+    const on = active(), off = cars.filter(c => c.archived), ae = document.activeElement;
+    const fg = ae && $('cars').contains(ae) && ae.closest('[data-grip]'), keep = carMark && Date.now() < carMark.t ? carMark : fg && { key: fg.closest('[data-sort]').dataset.sort, j: fg.dataset.grip, t: 0 }; // 重畫後焦點和「剛移過」的亮光留在原處
+    const grp = (list, key) => `<ul class="cars" data-sort="${key}">${list.map((v, i) => `<li data-crow="${i}"><a class="go" href="#cars/${encodeURIComponent(v.id)}"><strong>${esc(v.name)}</strong>${v.plate ? `<span class="n">${esc(v.plate)}</span>` : ''}</a><button class="btn" data-edit="${esc(v.id)}" aria-label="修改${esc(v.name)}">修改</button>${list.length > 1 ? `<button type="button" class="grip" data-grip="${i}" title="按住拖拉排順序" aria-label="移動「${esc(v.name)}」，現在第 ${i + 1} 輛，共 ${list.length} 輛。按住拖拉，或用上下鍵移動">${GRIP}</button>` : ''}</li>`).join('')}</ul>`;
+    $('cars').innerHTML = cars.length ? `<p class="hint">點車名看那一輛的提醒、保養進度和花費。${cars.length > 1 ? '按住右邊的 ≡ 拖拉排順序，頁首選車和選單也照這個順序。' : ''}</p>`
+      + (on.length ? grp(on, 'on') : '') + (off.length ? `<h3 class="cars-off">已停用</h3>${grp(off, 'off')}` : '')
+      : '<div class="empty"><h3>還沒有車輛</h3><p>每輛車分開記錄，提醒也會照車種和車齡計算。</p><button class="btn main" data-do="car-new">新增車輛</button></div>';
+    const g = keep && document.querySelector(`#cars [data-sort="${keep.key}"] [data-grip="${keep.j}"]`);
+    if (g) { if (fg || keep.t) g.focus({ preventScroll: true }); if (keep.t) g.closest('[data-crow]').classList.add('moved'); }
+  }
+  /* 一輛車的儀表板：基本資料、提醒、保養進度、花費、最近紀錄 */
+  function carDash(v) {
+    const t = L.today(), mine = recs.filter(r => r.vid === v.id), y = t.slice(0, 4);
+    const facts = [L.KIND[v.kind] + '，' + L.POWER[v.power] + (v.cc ? '，' + v.cc + 'cc' : ''), v.made ? '出廠 ' + v.made : '', v.reg ? '發照 ' + v.reg : '', money(L.odoNow(v, recs)) + ' 公里'].filter(Boolean);
+    const rank = { over: 0, now: 1, later: 2 }, due = v.archived ? [] : L.reminders(v, recs, t).sort((a, b) => rank[a.state] - rank[b.state] || (a.sort < b.sort ? -1 : 1));
+    drawCars.due = due;
+    const last = [...mine].sort(L.byDate).reverse().slice(0, 5), plans = planHtml(v, t);
+    return `<p style="margin:0 0 6px"><a class="link" href="#cars">‹ 全部車輛</a></p>
+      <div class="dash1">
+      <div class="head" style="margin:0"><div><h2 style="margin:0">${esc(v.name)}${v.plate ? '　<span class="n">' + esc(v.plate) + '</span>' : ''}</h2><div class="facts mute">${facts.map(f => `<span>${esc(f)}</span>`).join('')}</div></div>
+        <div class="acts">${v.archived ? '' : '<button class="btn main" data-do="add-here">記一筆</button>'}<button class="btn" data-edit="${esc(v.id)}">修改</button></div></div>
+      ${v.archived ? '<p class="hint warn">這輛車已停用：紀錄都留著，但不再提醒。要再用的話按「修改」，取消勾選「已賣掉或報廢」。</p>' : !v.made || !v.reg ? '<p class="hint warn">還沒填出廠年月或發照日期，驗車和排氣定檢不會提醒。</p>' : ''}
+      ${v.archived ? '' : `<section><h3>提醒</h3>${due.length ? `<ul class="list">${due.map((m, i) => `<li><button class="row" data-cdue="${i}"><strong>${esc(m.title)}</strong><span class="tag ${m.state}">${esc(m.text)}</span><span class="sub">${esc(m.sub || '')}</span></button></li>`).join('')}</ul>` : '<p class="mute">還沒有可以提醒的項目。補上出廠年月、發照日期和保養週期，並記一次保養，就會開始計算。</p>'}</section>`}
+      <section><h3>保養進度</h3>${plans || '<p class="mute">還沒有保養項目，按「修改」新增。</p>'}</section>
+      <section><h3>花費</h3><div class="pair"><div><div class="big">${money(L.sum(mine.filter(r => r.date.startsWith(y)), L.cost))} <small>元</small></div><span class="mute">今年</span></div><div><div class="big">${money(L.sum(mine, L.cost))} <small>元</small></div><span class="mute">全部 ${money(mine.length)} 筆紀錄</span></div></div></section>
+      <section><h3>最近紀錄</h3>${last.length ? `<ul class="list">${last.map(r => recRow(r, true, true)).join('')}</ul>` + (mine.length > last.length ? `<button class="btn" data-do="log-here" style="margin-top:14px">看這輛的全部 ${money(mine.length)} 筆紀錄</button>` : '') : '<p class="mute">還沒有紀錄。</p>'}</section>
+      </div>`;
+  }
+  /* 拖拉放開：照新的順序把每輛車的 ord 重新編號，只存有變的（最多 20 輛），8 秒內可以復原 */
+  async function moveCar(box, i, j) {
+    const key = box.dataset.sort, on = active(), off = cars.filter(c => c.archived), grp = key === 'off' ? off : on;
+    if (i === j || !grp[i] || j < 0 || j >= grp.length) return;
+    const [m] = grp.splice(i, 1); grp.splice(j, 0, m);
+    const now = Date.now(), changed = [...on, ...off].map((c, k) => c.ord === k ? null : { ...c, ord: k, updated: now }).filter(Boolean);
+    const before = changed.map(c => carOf(c.id));
+    cars = [...on, ...off].map(c => changed.find(x => x.id === c.id) || c);
+    carMark = { key, j, t: Date.now() + 1200 }; draw();
+    const g = document.querySelector(`#cars [data-sort="${key}"] [data-grip="${j}"]`);
+    if (g) g.closest('[data-crow]').scrollIntoView({ block: 'nearest' });
+    setTimeout(() => { const r = document.querySelector(`#cars [data-sort="${key}"] [data-crow="${j}"]`); if (r) r.classList.remove('moved'); }, 1250);
+    try {
+      await saveMany(changed.map(c => ['vehicles', c.id, c]));
+      toast('已調整順序', '復原', async () => {
+        try { await saveMany(before.map(c => ['vehicles', c.id, c])); cars = cars.map(c => before.find(x => x.id === c.id) || c).sort(byOrd); draw(); toast('已復原順序'); } catch (e) { toast(why(e)); }
+      });
+    } catch (e) { toast(why(e)); }
   }
 
   /* ---------- 匯出頁 ---------- */
@@ -232,7 +280,12 @@
     document.querySelectorAll('nav a').forEach(a => a.hash === '#' + view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
     if (loaded()) DRAW[view]();
   }
-  function route() { const h = location.hash.slice(1); view = VIEWS.includes(h) ? h : 'home'; shown = 60; draw(); }
+  function route() {
+    const [h, id = ''] = location.hash.slice(1).split('/'); view = VIEWS.includes(h) ? h : 'home';
+    try { carPage = view === 'cars' ? decodeURIComponent(id) : ''; } catch (e) { carPage = ''; }
+    if (carSort) carSort.stop();
+    shown = 60; draw();
+  }
 
   /* ---------- 記一筆 ---------- */
   const inp = (id, label, val, attr = '', hint = '') => `<label>${label}<input id="${id}" value="${esc(val ?? '')}" ${attr}>${hint}</label>`;
@@ -460,7 +513,7 @@
       <div class="g2">${inp('c-made', '出廠年月', f.made, 'type="month" placeholder="2020-05"')}${inp('c-reg', '發照日期', f.reg, 'type="date"')}</div><p class="hint">兩個日期都在行照上，用來計算${inspects ? '驗車' : ''}${inspects && emits ? '和' : ''}${emits ? '排氣定檢' : ''}${inspects || emits ? '時間' : '領牌年度'}。</p>
       ${inspects ? inp('c-insp', '下次指定檢驗日（選填）', f.insp, 'type="date"', '<span class="hint">行照上的日期和網站算的不同時才填。</span>') : ''}
       ${inp('c-odo0', '開始記錄時的里程（公里）', f.odo0, NUM)}
-      <div class="f" id="c-mine">保養項目<span class="hint">保養維修的選單照這個順序，按住每列最右邊的 ≡ 拖拉就能排順序。勾「追蹤」才會提醒，里程和月數先到的先提醒，都填 0 就只顯示用了多久。先放常見的參考值，請照你的車主手冊修改。改名時舊紀錄一起改；刪除後舊紀錄的這一項改成「其他」，名稱和金額都留著。</span>
+      <div class="f" id="c-mine" data-sort="rows">保養項目<span class="hint">保養維修的選單照這個順序，按住每列最右邊的 ≡ 拖拉就能排順序。勾「追蹤」才會提醒，里程和月數先到的先提醒，都填 0 就只顯示用了多久。先放常見的參考值，請照你的車主手冊修改。改名時舊紀錄一起改；刪除後舊紀錄的這一項改成「其他」，名稱和金額都留著。</span>
         ${f.isNew && others.length ? `<label>清單從哪裡來（選填）<select id="c-copy"><option value="">照車種的預設項目</option>${others.map(c => `<option value="${esc(c.id)}" ${f.copy === c.id ? 'selected' : ''}>複製「${esc(c.name)}」的清單</option>`).join('')}</select></label>` : ''}
         <div class="plan items4 small mute"><span>項目</span><span>公里</span><span>月</span><span>追蹤</span><span>排序</span></div>
         ${f.rows.map(row).join('')}
@@ -499,10 +552,79 @@
     const to = act === 'rename' || act === 'add' ? $('pl-n' + at) : act === 'undo' ? $('c-count') : null;
     if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' }); }
   }
-  /* v3.1 拖拉排序：只有每列最右邊的把手能拖。手指按住 0.3 秒、沒移動才開始（按下就滑＝照常捲動），滑鼠按住直接拖；
-     拖到清單上下邊緣自動捲動；把手也能用鍵盤上下鍵移、Esc 取消。拖的時候只移動畫面，放開才改順序，按「儲存車輛」才存 */
+  /* 拖拉排序（v3.1 保養項目，v3.5 起車輛清單也用）：只有每列最右邊的把手能拖。手指按住 0.3 秒、沒移動才開始（按下就滑＝照常捲動），
+     滑鼠按住直接拖；拖到畫面上下邊緣自動捲動；把手也能用鍵盤上下鍵移、Esc 取消。拖的時候只移動畫面，放開才改順序。
+     一組可以排的列放在 data-sort 裡，每列 data-row（車輛清單用 data-crow），把手 data-grip＝第幾列；host 是收事件的容器，scroller 是會捲的那個（null＝整頁） */
   const HOLD = 300, SLOP = 8, EDGE = 60;
-  let drag = null, hold = null;
+  let drag = null; // 同一時間只會有一個在拖
+  function sortable(host, scroller, move, row = 'data-row') {
+    let hold = null;
+    const sc = () => scroller ? scroller.scrollTop : scrollY;
+    const view = () => {
+      if (scroller) return scroller.getBoundingClientRect();
+      const n = document.querySelector('nav').getBoundingClientRect(); // 手機的分頁列在下面、電腦的在上面，都不算可以拖的範圍
+      return n.top < innerHeight / 2 ? { top: n.bottom, bottom: innerHeight } : { top: 0, bottom: n.top };
+    };
+    const roll = v => { if (scroller) scroller.scrollTop += v; else scrollBy(0, v); };
+    function grab(g, y, touch) {
+      const box = g.closest('[data-sort]'); if (!box) return;
+      const rows = [...box.querySelectorAll(`[${row}]`)], i = +g.dataset.grip; if (!rows[i]) return;
+      const s = sc(), at = rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top + s, h: b.height }; });
+      const gap = at[i + 1] ? at[i + 1].top - at[i].top - at[i].h : i ? at[i].top - at[i - 1].top - at[i - 1].h : 0;
+      drag = { i, j: i, rows, at, box, gap, y0: y + s, y, touch, drop };
+      rows[i].classList.add('lift'); document.body.classList.add('dragging');
+      if (touch && navigator.vibrate) try { navigator.vibrate(15); } catch (e) { }
+      tick();
+    }
+    function place() {
+      const d = drag, me = d.at[d.i], last = d.at[d.at.length - 1], step = me.h + d.gap;
+      const dy = Math.max(d.at[0].top - me.top, Math.min(last.top + last.h - me.top - me.h, d.y + sc() - d.y0));
+      const mid = me.top + me.h / 2 + dy;
+      d.j = d.at.filter((a, k) => k !== d.i && a.top + a.h / 2 < mid).length;
+      d.rows.forEach((r, k) => { r.style.transform = k === d.i ? `translateY(${dy}px)` : k > d.i && k <= d.j ? `translateY(${-step}px)` : k < d.i && k >= d.j ? `translateY(${step}px)` : ''; });
+    }
+    function tick() {
+      const d = drag; if (!d || d.drop !== drop) return;
+      const b = view(), v = d.y < b.top + EDGE ? d.y - b.top - EDGE : d.y > b.bottom - EDGE ? d.y - b.bottom + EDGE : 0;
+      if (v) roll(Math.max(-20, Math.min(20, v / 3)));
+      place(); d.raf = requestAnimationFrame(tick);
+    }
+    function drop(ok) {
+      const d = drag; if (!d || d.drop !== drop) return; drag = null; cancelAnimationFrame(d.raf);
+      document.body.classList.remove('dragging');
+      d.rows.forEach(r => { r.style.transform = ''; r.classList.remove('lift'); });
+      if (ok && d.j !== d.i) move(d.box, d.i, d.j);
+    }
+    const unhold = () => { if (hold) { clearTimeout(hold.t); hold = null; } };
+    host.addEventListener('touchstart', e => {
+      unhold(); const g = e.target.closest('[data-grip]'); if (!g || e.touches.length > 1 || drag) return;
+      const t = e.touches[0]; hold = { x: t.clientX, y: t.clientY, t: setTimeout(() => { const h = hold; hold = null; if (h && g.isConnected) grab(g, h.y, true); }, HOLD) };
+    }, { passive: true });
+    host.addEventListener('touchmove', e => {
+      const t = e.touches[0];
+      if (drag && drag.touch && drag.drop === drop) { if (e.cancelable) e.preventDefault(); drag.y = t.clientY; }
+      else if (hold && Math.hypot(t.clientX - hold.x, t.clientY - hold.y) > SLOP) unhold(); // 還沒按滿 0.3 秒就移動：當成捲動
+    }, { passive: false });
+    host.addEventListener('touchend', e => { unhold(); if (drag && drag.touch && drag.drop === drop) { if (e.cancelable) e.preventDefault(); drop(true); } });
+    host.addEventListener('touchcancel', () => { unhold(); if (drag && drag.touch) drop(false); });
+    host.addEventListener('contextmenu', e => { if (e.target.closest('[data-grip]')) e.preventDefault(); }); // 長按不跳出選單
+    host.addEventListener('pointerdown', e => {
+      const g = e.target.closest('[data-grip]'); if (!g || e.pointerType === 'touch' || e.button !== 0 || drag) return;
+      e.preventDefault(); g.focus({ preventScroll: true });
+      const id = e.pointerId, x = e.clientX, y = e.clientY; try { g.setPointerCapture(id); } catch (err) { }
+      const mv = ev => { if (ev.pointerId !== id) return; if (!drag && Math.hypot(ev.clientX - x, ev.clientY - y) > 3) grab(g, y, false); if (drag) drag.y = ev.clientY; };
+      const up = ev => { if (ev.pointerId !== id) return; for (const k of ['pointermove', 'pointerup', 'pointercancel']) g.removeEventListener(k, k === 'pointermove' ? mv : up); if (drag && !drag.touch) drop(ev.type === 'pointerup'); };
+      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+    });
+    host.addEventListener('keydown', e => {
+      const g = e.target.closest && e.target.closest('[data-grip]'); if (!g || drag || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      const box = g.closest('[data-sort]'), i = +g.dataset.grip, j = i + (e.key === 'ArrowUp' ? -1 : 1);
+      e.preventDefault(); if (box && j >= 0 && j < box.querySelectorAll(`[${row}]`).length) move(box, i, j);
+    });
+    return { stop() { unhold(); drop(false); } };
+  }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && drag) { e.preventDefault(); drag.drop(false); } }); // 拖的時候按 Esc 只取消拖拉
+  /* 保養項目（車輛設定裡）：放開後改表單的順序，按「儲存車輛」才存 */
   function moveRow(i, j) {
     const f = readCar(); if (!f || i === j || j < 0 || j >= f.rows.length) return;
     const [p] = f.rows.splice(i, 1); f.rows.splice(j, 0, p); f.auto = false;
@@ -511,62 +633,10 @@
     $('pl-g' + j).focus({ preventScroll: true }); r.scrollIntoView({ block: 'nearest' });
     r.classList.add('moved'); setTimeout(() => r.classList.remove('moved'), 1200);
   }
-  function grab(g, y, touch) {
-    const box = $('car-b'), rows = [...box.querySelectorAll('[data-row]')], i = +g.dataset.grip, top = box.getBoundingClientRect().top;
-    const at = rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top - top + box.scrollTop, h: b.height }; });
-    if (!rows[i]) return;
-    const gap = at[i + 1] ? at[i + 1].top - at[i].top - at[i].h : i ? at[i].top - at[i - 1].top - at[i - 1].h : 0;
-    drag = { i, j: i, rows, at, box, gap, y0: y - top + box.scrollTop, y, touch };
-    rows[i].classList.add('lift'); document.body.classList.add('dragging');
-    if (touch && navigator.vibrate) try { navigator.vibrate(15); } catch (e) { }
-    tick();
-  }
-  function place() {
-    const d = drag, me = d.at[d.i], last = d.at[d.at.length - 1], step = me.h + d.gap;
-    const dy = Math.max(d.at[0].top - me.top, Math.min(last.top + last.h - me.top - me.h, d.y - d.box.getBoundingClientRect().top + d.box.scrollTop - d.y0));
-    const mid = me.top + me.h / 2 + dy;
-    d.j = d.at.filter((a, k) => k !== d.i && a.top + a.h / 2 < mid).length;
-    d.rows.forEach((r, k) => { r.style.transform = k === d.i ? `translateY(${dy}px)` : k > d.i && k <= d.j ? `translateY(${-step}px)` : k < d.i && k >= d.j ? `translateY(${step}px)` : ''; });
-  }
-  function tick() {
-    const d = drag; if (!d) return;
-    const b = d.box.getBoundingClientRect(), v = d.y < b.top + EDGE ? d.y - b.top - EDGE : d.y > b.bottom - EDGE ? d.y - b.bottom + EDGE : 0;
-    if (v) d.box.scrollTop += Math.max(-20, Math.min(20, v / 3));
-    place(); d.raf = requestAnimationFrame(tick);
-  }
-  function drop(ok) {
-    const d = drag; if (!d) return; drag = null; cancelAnimationFrame(d.raf);
-    document.body.classList.remove('dragging');
-    d.rows.forEach(r => { r.style.transform = ''; r.classList.remove('lift'); });
-    if (ok && d.j !== d.i) moveRow(d.i, d.j);
-  }
-  const unhold = () => { if (hold) { clearTimeout(hold.t); hold = null; } };
-  $('car-b').addEventListener('touchstart', e => {
-    unhold(); const g = e.target.closest('[data-grip]'); if (!g || e.touches.length > 1 || drag) return;
-    const t = e.touches[0]; hold = { x: t.clientX, y: t.clientY, t: setTimeout(() => { const h = hold; hold = null; if (h && g.isConnected) grab(g, h.y, true); }, HOLD) };
-  }, { passive: true });
-  $('car-b').addEventListener('touchmove', e => {
-    const t = e.touches[0];
-    if (drag && drag.touch) { if (e.cancelable) e.preventDefault(); drag.y = t.clientY; }
-    else if (hold && Math.hypot(t.clientX - hold.x, t.clientY - hold.y) > SLOP) unhold(); // 還沒按滿 0.3 秒就移動：當成捲動
-  }, { passive: false });
-  $('car-b').addEventListener('touchend', e => { unhold(); if (drag && drag.touch) { if (e.cancelable) e.preventDefault(); drop(true); } });
-  $('car-b').addEventListener('touchcancel', () => { unhold(); if (drag && drag.touch) drop(false); });
-  $('car-b').addEventListener('contextmenu', e => { if (e.target.closest('[data-grip]')) e.preventDefault(); }); // 長按不跳出選單
-  $('car-b').addEventListener('pointerdown', e => {
-    const g = e.target.closest('[data-grip]'); if (!g || e.pointerType === 'touch' || e.button !== 0 || drag) return;
-    e.preventDefault(); g.focus({ preventScroll: true });
-    const id = e.pointerId, x = e.clientX, y = e.clientY; try { g.setPointerCapture(id); } catch (err) { }
-    const mv = ev => { if (ev.pointerId !== id) return; if (!drag && Math.hypot(ev.clientX - x, ev.clientY - y) > 3) grab(g, y, false); if (drag) drag.y = ev.clientY; };
-    const up = ev => { if (ev.pointerId !== id) return; for (const k of ['pointermove', 'pointerup', 'pointercancel']) g.removeEventListener(k, k === 'pointermove' ? mv : up); if (drag && !drag.touch) drop(ev.type === 'pointerup'); };
-    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
-  });
-  $('car-b').addEventListener('keydown', e => {
-    const g = e.target.closest && e.target.closest('[data-grip]'); if (!g || drag || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-    e.preventDefault(); const i = +g.dataset.grip; moveRow(i, i + (e.key === 'ArrowUp' ? -1 : 1));
-  });
-  $('car').addEventListener('cancel', e => { if (drag) { e.preventDefault(); drop(false); } }); // 拖的時候按 Esc 只取消拖拉
-  $('car').addEventListener('close', () => { unhold(); drop(false); });
+  const rowSort = sortable($('car-b'), $('car-b'), (box, i, j) => moveRow(i, j));
+  $('car').addEventListener('cancel', e => { if (drag) { e.preventDefault(); drag.drop(false); } });
+  $('car').addEventListener('close', () => rowSort.stop());
+  carSort = sortable($('cars'), null, moveCar, 'data-crow');
 
   async function saveCar() {
     const f = readCar(), err = m => { $('car-err').textContent = m; $('car-err').scrollIntoView({ block: 'nearest' }); };
@@ -582,6 +652,7 @@
     if (rows.length > L.ITEM_MAX) return err(`每輛車最多 ${L.ITEM_MAX} 個保養項目，請刪掉一些。`);
     const now = Date.now();
     const v = L.withList({ id: f.id || X.newId('v'), name, plate: f.plate.trim().toUpperCase(), kind: f.kind, power: f.power, cc: f.power === 'ev' ? null : L.num(f.cc), made: f.made || '', reg: f.reg || '', insp: (f.kind === 'car' || L.isHeavy(f)) && f.insp || '', odo0: L.num(f.odo0) || 0, mute: f.mute, archived: !!f.archived,
+      ord: f.isNew || !!f.archived !== !!(carOf(f.id) || {}).archived ? nextOrd() : (carOf(f.id) || {}).ord, // 新車、剛停用或剛恢復的車排到那一組最後
       createdOn: f.createdOn || L.today(), created: f.created || now, updated: now }, rows);
     if (v.power !== 'ev' && v.kind === 'moto' && !v.cc) return err('請填排氣量，才知道要不要繳牌照稅。');
     if (f.isNew && cars.length >= L.CAR_MAX) return err(full());
@@ -609,7 +680,7 @@
     $('car-save').disabled = true;
     try {
       await saveMany([['vehicles', v.id, v], ...changed.map(r => ['records', r.id, { ...r, updated: now }])]);
-      cars = cars.some(c => c.id === v.id) ? cars.map(c => c.id === v.id ? v : c) : cars;
+      cars = (cars.some(c => c.id === v.id) ? cars.map(c => c.id === v.id ? v : c) : cars).sort(byOrd);
       carForm = null; $('car').close(); if (f.isNew) { vid = v.id; mem.set('vid', vid); draw(); }
       if (form && $('rec').open && form.vid === v.id && Object.keys(map).length) { readForm(); retagForm(map); drawForm(); }
       const what = [rens.length && '改名 ' + rens.length + ' 項', dels.length && '刪除 ' + dels.length + ' 項', linked && '接回 ' + linked + ' 項'].filter(Boolean).join('、');
@@ -677,6 +748,7 @@
     if ($('i-only')) $('i-only').onchange = () => { n = $('i-only').checked ? nAdd : nAll; $('i-go').textContent = `匯入 ${n} 筆`; };
     if (n) $('i-go').onclick = async () => {
       const only = $('i-only') && $('i-only').checked;
+      let o = nextOrd(); for (const x of c.add) x.ord = o++; // 匯入的新車排在最後，已經有的車順序不動
       const at = Date.now(), jobs = [...[...c.add, ...(only ? [] : c.change)].map(o => ['vehicles', o]), ...[...r.add, ...(only ? [] : r.change)].map(o => ['records', o])].map(([col, o]) => [col, o.id, { created: at, ...o, updated: at }]); let i = 0;
       $('i-file').disabled = true; $('i-go').disabled = true;
       try { await saveMany(jobs, k => { i = k; out.textContent = `匯入中 ${k} / ${jobs.length}，請不要關掉頁面`; }); out.textContent = `已匯入 ${i} 筆。`; }
@@ -690,7 +762,7 @@
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.car != null) { vid = d.car; mem.set('vid', vid); shown = 60; draw(); }
     else if (d.rec) { const r = recs.find(x => x.id === d.rec); if (r) openRec(JSON.parse(JSON.stringify(r))); }
-    else if (d.due) { const m = drawHome.list[+d.due]; const r = recs.find(x => x.id === m.rec); if (r) openRec(JSON.parse(JSON.stringify(r))); else if (m.fill) openRec({ ...m.fill, vid: m.vid }); }
+    else if (d.due || d.cdue) { const m = d.due ? drawHome.list[+d.due] : drawCars.due[+d.cdue]; const r = m && recs.find(x => x.id === m.rec); if (r) openRec(JSON.parse(JSON.stringify(r))); else if (m && m.fill) openRec({ ...m.fill, vid: m.vid }); }
     else if (d.edit) openCar(carOf(d.edit));
     else if (d.bar) $('bar-read').textContent = d.bar;
     else if (d.line === 'auto') { readForm(); form.auto = true; total(); hints(); }
@@ -699,7 +771,7 @@
     else if (d.line) lineDo(d.line, +d.i);
     else if (d.type) { readForm(); if (form.type === 'service' && d.type !== 'service' && form.auto) form.amount = ''; form.type = d.type; if (form.isNew) { form.shop = ''; form.items = null; form.item = null; } recall(); drawForm(); }
     else if (d.v != null) pick(b);
-    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); } }[d.do] || (() => { }))();
+    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); }, 'add-here': () => openRec({ vid: carPage }), 'log-here': () => { vid = carPage; mem.set('vid', vid); location.hash = '#log'; } }[d.do] || (() => { }))();
   });
   function pick(b) {
     const box = b.parentElement, key = box.dataset.chips, inCar = $('car').contains(b);
@@ -828,7 +900,7 @@
     Store.start({
       state(st, o) { gate(st, o); clearTimeout(slow); if (st === 'in') slow = setTimeout(() => { if (!loaded()) banner('還連不到紀錄資料，網路恢復後會自動更新。'); }, 10000); },
       data(col, list, live) {
-        if (col === 'vehicles') cars = list.sort((a, b) => (a.created || 0) - (b.created || 0));
+        if (col === 'vehicles') cars = list.sort(byOrd);
         else recs = list.filter(r => L.isDate(r.date) && L.TYPES[r.type]);
         ready[col] = true; if (live && loaded()) { clearTimeout(slow); banner(''); }
         draw(); restore();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="3.4">
+<meta name="version" content="3.5">
 <title>汽機車保養紀錄</title>
 <meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
@@ -150,7 +150,7 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark
   </section>
 
   <section id="v-cars" hidden>
-    <div class="head"><h2>車輛</h2><button class="btn main" data-do="car-new">新增車輛</button></div>
+    <div class="head" id="cars-head"><h2>車輛</h2><button class="btn main" data-do="car-new">新增車輛</button></div>
     <p id="cars-full" class="hint warn" hidden></p>
     <div id="cars"></div>
   </section>
@@ -209,8 +209,17 @@ body.dragging,body.dragging *{user-select:none;-webkit-user-select:none;cursor:g
 #ask-p{white-space:pre-line}
 #toast{width:max-content;position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:20;display:flex;gap:14px;align-items:center;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:9px;max-width:calc(100% - 32px)}
 #toast button{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;min-height:36px}
-.car{padding:22px 0;border-top:1px solid var(--line);display:grid;gap:14px}
-.car .facts{display:flex;flex-wrap:wrap;gap:4px 22px}
+.cars{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.cars>li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);background:var(--bg);transition:transform .15s}
+.cars>li.lift{position:relative;z-index:2;transition:none;border-radius:8px;box-shadow:0 8px 20px rgb(0 0 0/.3)}.cars>li.lift .grip{color:var(--key)}
+.cars>li.moved{animation:moved 1.2s ease-out}
+.cars .go{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;padding:16px 6px;color:var(--ink);text-decoration:none}
+.cars .go strong{font-size:18px;font-weight:600;overflow-wrap:anywhere}.cars .go .n{color:var(--mute)}
+.cars .go::after{content:'›';margin-inline-start:auto;padding-inline-start:8px;color:var(--mute);font-size:22px;line-height:1}
+.cars .btn{flex:none}
+.cars-off{margin:28px 0 8px;color:var(--mute)}
+.dash1{display:grid;gap:30px}.dash1 h3{margin:0 0 12px}
+.facts{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:6px}
 .meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.meter i{display:block;height:100%;background:var(--mute)}.meter i.now{background:var(--cone)}.meter i.over{background:var(--brake)}
 .plans{display:grid;gap:14px 34px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
 </style>

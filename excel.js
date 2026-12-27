@@ -182,6 +182,7 @@
       cars.push({ id, name, plate: g('車牌'), kind, power, cc: number(g('排氣量')), made: /^\d{4}-(0[1-9]|1[0-2])$/.test(made) ? made : '', reg: date(g('發照日期')), insp: date(g('指定檢驗日')), odo0: number(g('起始里程')) || 0,
         archived: g('狀態') === '已停用', mute: split(g('關閉的提醒')).map(s => keyOf(MUTE, s)).filter(Boolean), createdOn: date(g('開始使用日')) || today });
       keep(cr, CF, cars[cars.length - 1], vehicles.find(v => v.id === id));
+      const was = vehicles.find(v => v.id === id); if (was && was.ord != null) cars[cars.length - 1].ord = was.ord; // 車輛順序（v3.5）不寫進 Excel，網站上已經有的車照網站的順序
     }
     /* 保養項目：網站上已經有的車，照網站現在的清單，檔案裡的可以新增項目、改週期和追蹤，不會刪除（改名認不出會變新的一項）。
        網站上沒有的車照檔案；檔案裡沒有這輛車的項目，就用車種預設清單 */
