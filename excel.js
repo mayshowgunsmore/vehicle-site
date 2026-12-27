@@ -35,10 +35,10 @@
   const CAR = [
     ['名稱', 14, v => v.name], ['車牌', 12, v => v.plate || ''], ['車種', 8, v => L.KIND[v.kind]], ['動力', 8, v => L.POWER[v.power]], ['排氣量', 9, v => L.num(v.cc), 'int'],
     ['出廠年月', 11, v => v.made || ''], ['發照日期', 12, v => D(v.reg), 'date'], ['指定檢驗日', 12, v => D(v.insp), 'date'], ['起始里程', 10, v => L.num(v.odo0), 'int'], ['目前里程', 10, (v, x) => L.odoNow(v, x.recs), 'int'],
-    ['狀態', 8, v => v.archived ? '已停用' : '使用中'], ['關閉的提醒', 16, v => (v.mute || []).map(k => MUTE[k]).filter(Boolean).join('、')], ['保養週期（項目:公里:月）', 44, v => L.plansOf(v).map(p => p.item + ':' + (p.km || 0) + ':' + (p.months || 0)).join('；')],
+    ['狀態', 8, v => v.archived ? '已停用' : '使用中'], ['關閉的提醒', 16, v => (v.mute || []).map(k => MUTE[k]).filter(Boolean).join('、')],
     ['開始使用日', 12, v => D(v.createdOn), 'date'], ['編號', 18, v => v.id]
   ];
-  /* v3.0 保養項目：一輛車一項一列，照車輛設定的順序 */
+  /* 保養項目：一輛車一項一列（v3.3 起車輛的保養週期只在這張，「車輛」不再有「保養週期」欄），照車輛設定的順序 */
   const ITEM = [['車輛', 14, (v, p) => v.name], ['順序', 7, (v, p, i) => i + 1, 'int'], ['項目', 20, (v, p) => p.item], ['每幾公里', 11, (v, p) => p.km, 'int'], ['每幾個月', 11, (v, p) => p.months, 'int'], ['追蹤', 7, (v, p) => yes(p.on)], ['車輛編號', 18, v => v.id]];
   const FMT = { date: 'yyyy-mm-dd', int: '#,##0', dec: '#,##0.00', year: '0' };
   const colName = n => { let s = ''; while (n) { s = String.fromCharCode(65 + (n - 1) % 26) + s; n = Math.floor((n - 1) / 26); } return s; };
@@ -146,15 +146,23 @@
   // 有這欄、有寫字、卻看不懂的數字欄
   const badNum = (rows, g, cols) => cols.find(h => rows.has(h) && g(h) !== '' && number(g(h)) == null);
   // 檔案裡沒有這欄時，網站上已有的那筆保留原本的內容，不清掉
-  const CF = { 車牌: ['plate'], 排氣量: ['cc'], 出廠年月: ['made'], 發照日期: ['reg'], 指定檢驗日: ['insp'], 起始里程: ['odo0'], 狀態: ['archived'], 關閉的提醒: ['mute'], '保養週期（項目:公里:月）': ['plans'], 開始使用日: ['createdOn'] };
-  const RF = { 金額: ['amount'], 里程: ['odo'], 店家: ['shop'], 備註: ['note'], 公升或度: ['qty'], 油品或充電方式: ['grade'], 加滿: ['full'], 中間有漏記: ['gap'], 更換零件: ['parts'], 工資: ['labor'], 故障狀況: ['problem'], 保險公司: ['company'], 保險起日: ['start'], 保險迄日: ['end'], 稅費年度: ['year'], 已繳: ['paid'], 保固到期: ['warranty'], 項目: ['items', 'item'] };
+  const CF = { 車牌: ['plate'], 排氣量: ['cc'], 出廠年月: ['made'], 發照日期: ['reg'], 指定檢驗日: ['insp'], 起始里程: ['odo0'], 狀態: ['archived'], 關閉的提醒: ['mute'], 開始使用日: ['createdOn'] };
+  const RF = { 金額: ['amount'], 里程: ['odo'], 店家: ['shop'], 備註: ['note'], 公升或度: ['qty'], 油品或充電方式: ['grade'], 加滿: ['full'], 中間有漏記: ['gap'], 保險公司: ['company'], 保險起日: ['start'], 保險迄日: ['end'], 稅費年度: ['year'], 已繳: ['paid'], 項目: ['items', 'item'] };
   const keep = (rows, map, it, was) => { if (was) for (const h in map) if (!rows.has(h)) for (const f of map[h]) { if (f in was) it[f] = was[f]; else delete it[f]; } };
   // 欄位的中文名稱（確認畫面列出改了哪些）
-  const FL = { name: '名稱', plate: '車牌', kind: '車種', power: '動力', cc: '排氣量', made: '出廠年月', reg: '發照日期', insp: '指定檢驗日', odo0: '起始里程', archived: '狀態', mute: '關閉的提醒', plans: '保養週期', list: '保養項目', createdOn: '開始使用日',
-    vid: '車輛', type: '類別', date: '日期', amount: '金額', odo: '里程', shop: '店家', note: '備註', qty: '公升或度', grade: '油品或充電方式', full: '加滿', gap: '中間有漏記', lines: '保養維修項目', items: '項目', parts: '更換零件', labor: '工資', problem: '故障狀況', warranty: '保固到期', company: '保險公司', start: '保險起日', end: '保險迄日', item: '項目', year: '稅費年度', paid: '已繳' };
+  const FL = { name: '名稱', plate: '車牌', kind: '車種', power: '動力', cc: '排氣量', made: '出廠年月', reg: '發照日期', insp: '指定檢驗日', odo0: '起始里程', archived: '狀態', mute: '關閉的提醒', list: '保養項目', createdOn: '開始使用日',
+    vid: '車輛', type: '類別', date: '日期', amount: '金額', odo: '里程', shop: '店家', note: '備註', qty: '公升或度', grade: '油品或充電方式', full: '加滿', gap: '中間有漏記', lines: '保養維修項目', items: '項目', company: '保險公司', start: '保險起日', end: '保險迄日', item: '項目', year: '稅費年度', paid: '已繳' };
   // 同一筆的判斷：同車、同天、同類別、同金額、同里程、同項目
-  const what = r => r.type === 'service' ? L.itemsOf(r.lines || []).join('、') : r.type === 'repair' ? r.problem || '' : r.type === 'insurance' ? (r.items || []).join('、') : r.type === 'fuel' ? String(r.qty ?? '') : r.item || '';
+  const what = r => r.type === 'service' ? L.itemsOf(r.lines || []).join('、') : r.type === 'insurance' ? (r.items || []).join('、') : r.type === 'fuel' ? String(r.qty ?? '') : r.item || '';
   const fp = r => [r.vid, r.date, r.type, r.amount ?? '', r.odo ?? '', what(r)].join('|');
+
+  /* 在 Excel 手動加的保養維修（沒有明細列）：照「項目」和「工資」欄做成明細；只有一項時金額才拆得出來 */
+  const typed = (o, v) => {
+    const known = L.serviceItems(v), labor = L.num(o.labor), names = o.items.filter(k => k !== L.LABOR || labor == null);
+    const rest = L.num(o.amount) == null ? null : +o.amount - (labor || 0);
+    const out = names.map(item => L.cleanLine({ item, amount: names.length === 1 && rest >= 0 ? rest : null, custom: item !== L.LABOR && !known.includes(item) }));
+    return labor == null ? out : [...out, L.cleanLine({ item: L.LABOR, amount: labor })];
+  };
 
   async function parse(ExcelJS, buf, vehicles, records, today) {
     const wb = new ExcelJS.Workbook();
@@ -172,13 +180,12 @@
       if (okId(g('編號')) && !vehicles.some(v => v.id === id)) ghost.cars.push(name);
       const made = g('出廠年月').slice(0, 7);
       cars.push({ id, name, plate: g('車牌'), kind, power, cc: number(g('排氣量')), made: /^\d{4}-(0[1-9]|1[0-2])$/.test(made) ? made : '', reg: date(g('發照日期')), insp: date(g('指定檢驗日')), odo0: number(g('起始里程')) || 0,
-        archived: g('狀態') === '已停用', mute: split(g('關閉的提醒')).map(s => keyOf(MUTE, s)).filter(Boolean),
-        plans: g('保養週期（項目:公里:月）').split(/[；;]/).map(s => s.split(/[:：]/)).filter(p => p[0] && p[0].trim()).map(p => ({ item: p[0].trim(), km: number(p[1] || '') || 0, months: number(p[2] || '') || 0 })), createdOn: date(g('開始使用日')) || today });
+        archived: g('狀態') === '已停用', mute: split(g('關閉的提醒')).map(s => keyOf(MUTE, s)).filter(Boolean), createdOn: date(g('開始使用日')) || today });
       keep(cr, CF, cars[cars.length - 1], vehicles.find(v => v.id === id));
     }
-    /* v3.0 保養項目：網站上已經有的車，照網站現在的清單，檔案裡的可以新增項目、改週期和追蹤，不會刪除（改名認不出會變新的一項）。
-       網站上沒有的車照檔案；沒有「保養項目」工作表的舊檔案，照「保養週期」欄，已有的車只改週期 */
-    const ir = rowsOf(wb, '保養項目'), PC = '保養週期（項目:公里:月）', sheet = {};
+    /* 保養項目：網站上已經有的車，照網站現在的清單，檔案裡的可以新增項目、改週期和追蹤，不會刪除（改名認不出會變新的一項）。
+       網站上沒有的車照檔案；檔案裡沒有這輛車的項目，就用車種預設清單 */
+    const ir = rowsOf(wb, '保養項目'), sheet = {};
     if (ir) need(ir, '保養項目', [['車輛', '車輛編號'], '項目']);
     for (const [n, g] of ir || []) {
       const c = cars.find(x => x.id === g('車輛編號')) || cars.find(x => g('車輛') && (x.name === g('車輛') || x.plate === g('車輛'))), why = m => bad.push('保養項目第 ' + n + ' 列：' + m);
@@ -201,22 +208,21 @@
           if (!q) { list.push(p); continue; }
           if (ir.has('每幾公里')) q.km = p.km; if (ir.has('每幾個月')) q.months = p.months; if (ir.has('追蹤')) q.on = p.on;
         }
-        else if (cr && cr.has(PC)) for (const p of c.plans) { const q = list.find(x => x.item === p.item); if (q) Object.assign(q, { km: p.km, months: p.months }); }
       } else list = file.length ? file : L.listOf(c);
       if (list.length > L.ITEM_MAX) { bad.push(`車輛「${c.name}」的保養項目超過 ${L.ITEM_MAX} 個，只匯入前 ${L.ITEM_MAX} 個`); list = list.slice(0, L.ITEM_MAX); }
       Object.assign(c, L.withList(c, list));
     }
     const known = [...cars, ...vehicles.filter(v => !cars.some(c => c.id === v.id))];
     const seen = new Set(), detail = {};
-    const dr = rowsOf(wb, '保養維修明細') || rowsOf(wb, '保養明細');
+    const dr = rowsOf(wb, '保養維修明細');
     for (const [n, g] of dr || []) {
-      const l = L.cleanLine({ item: g('項目'), amount: number(g('金額')), note: g('備註'), custom: (g('其他項目') || g('不追蹤') || g('自訂項目')) === '是' }), k = g('紀錄編號');
+      const l = L.cleanLine({ item: g('項目'), amount: number(g('金額')), note: g('備註'), custom: g('其他項目') === '是' }), k = g('紀錄編號');
       if (!l.item) { bad.push('保養維修明細第 ' + n + ' 列：沒有寫項目'); continue; }
       if (badNum(dr, g, ['金額'])) { bad.push(`保養維修明細第 ${n} 列：「金額」看不懂（${g('金額')}），請只寫數字`); (detail[k] = detail[k] || { n, lines: [] }).bad = true; continue; }
       (detail[k] = detail[k] || { n, lines: [] }).lines.push(l);
     }
     for (const [n, g] of rr || []) {
-      const type = keyOf(L.TYPES, g('類別')) || { 保養: 'service', 維修: 'repair' }[g('類別')], // 後兩個是舊版的類別
+      const type = keyOf(L.TYPES, g('類別')),
          d = date(g('日期')), why = m => bad.push('全部紀錄第 ' + n + ' 列：' + m);
       const v = known.find(c => c.id === g('車輛編號')) || known.find(c => g('車輛') && (c.name === g('車輛') || c.plate === g('車輛')));
       if (!v) { why('找不到車輛「' + g('車輛') + '」'); continue; }
@@ -229,14 +235,13 @@
       const item = g('項目');
       if (type === 'fuel') Object.assign(r, { qty: number(g('公升或度')), grade: g('油品或充電方式'), full: g('加滿') !== '否', gap: g('中間有漏記') === '是' });
       if (type === 'service') { 
-        const d = detail[g('編號')], old = { items: split(item), labor: number(g('工資')), amount: r.amount };
+        const d = detail[g('編號')], hand = { items: split(item), labor: number(g('工資')), amount: r.amount };
         if (d && d.bad) { why('保養維修明細有金額看不懂，這筆沒有匯入'); continue; }
-        r.lines = d ? d.lines : was && was.lines && (L.itemsOf(was.lines).join('、') === item || !dr && !rr.has('項目')) ? L.linesOf(was) : L.linesOf(old, v);
+        r.lines = d ? d.lines : was && was.lines && (L.itemsOf(was.lines).join('、') === item || !dr && !rr.has('項目')) ? L.linesOf(was) : typed(hand, v);
         r.lines = L.fixLines(r.lines, L.serviceItems(v)); // 不在這輛車追蹤清單的名稱當成「其他」
-        r.items = L.itemsOf(r.lines); r.parts = g('更換零件');
+        r.items = L.itemsOf(r.lines);
         if (!r.lines.length) { why('保養維修沒有寫項目'); continue; }
       }
-      if (type === 'repair') Object.assign(r, { problem: g('故障狀況') || item, parts: g('更換零件'), labor: number(g('工資')), warranty: date(g('保固到期')) });
       if (type === 'insurance') Object.assign(r, { items: split(item), company: g('保險公司'), start: date(g('保險起日')), end: date(g('保險迄日')) });
       if (type === 'tax') Object.assign(r, { item: keyOf(L.TAXES, item) || (/牌照/.test(item) ? 'plate' : /養管|燃料|汽燃/.test(item) ? 'road' : 'etc'), year: number(g('稅費年度')) || +d.slice(0, 4), paid: g('已繳') !== '否' });
       if (type === 'other') r.item = L.OTHERS.includes(item) ? item : '其他';
@@ -244,21 +249,20 @@
       if (type !== 'service') keep(rr, RF, r, was && was.type === type ? was : null);
       else keep(rr, Object.fromEntries(Object.entries(RF).filter(([h]) => !['工資', '項目'].includes(h))), r, was && was.type === type ? was : null);
       if (type === 'insurance' && (!(r.items || []).length || !r.end)) { why('保險缺險種或迄日'); continue; }
-      const u = L.upgrade(r);
       // 沒有編號的列（在 Excel 新加的）：網站上或這個檔案裡已經有一樣的就不再新增
-      if (!own) { const k = fp(u); if (records.some(z => fp(z) === k) || recs.some(z => fp(z) === k)) { dup++; continue; } }
-      else if (!was) ghost.recs.push(u);
-      recs.push(u);
+      if (!own) { const k = fp(r); if (records.some(z => fp(z) === k) || recs.some(z => fp(z) === k)) { dup++; continue; } }
+      else if (!was) ghost.recs.push(r);
+      recs.push(r);
     }
     for (const k in detail) if (!detail[k].bad && !recs.some(r => r.id === k && r.type === 'service')) bad.push('保養維修明細第 ' + detail[k].n + ' 列：「全部紀錄」裡沒有這個紀錄編號的保養維修');
-    /* 舊格式的保養先轉成明細再比，才不會把沒改過的當成有改 */
+    /* 比較前整理成同樣的樣子，才不會把沒改過的當成有改 */
     const even = o => {
-      if (o.kind) { const list = L.listOf(o), r = { ...o, list }; return { ...r, plans: L.legacyPlans(r), mute: (o.mute || []).filter(k => MUTE[k]) }; }
-      if (o.type !== 'service') return o; const { labor, ...r } = o; r.lines = L.linesOf(o, known.find(c => c.id === o.vid)); r.items = L.itemsOf(r.lines); return r; };
+      if (o.kind) { const { plans, ...r } = o; return { ...r, list: L.listOf(o), mute: (o.mute || []).filter(k => MUTE[k]) }; }
+      if (o.type !== 'service') return o; const r = { ...o }; r.lines = L.linesOf(o); r.items = L.itemsOf(r.lines); return r; };
     /* 和網站上一樣的就不用寫 */
     const same = (a, b) => { const c = o => JSON.stringify(Object.keys(o).filter(k => !['created', 'updated'].includes(k) && o[k] != null && o[k] !== '' && o[k] !== false && !(Array.isArray(o[k]) && !o[k].length)).sort().map(k => [k, o[k]])); return c(a) === c(b); };
     const empty = x => x == null || x === '' || x === false || (Array.isArray(x) && !x.length);
-    const fields = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => !['created', 'updated', 'id', 'plans'].includes(k) && !(empty(a[k]) && empty(b[k])) && JSON.stringify(a[k]) !== JSON.stringify(b[k])).map(k => FL[k] || k);
+    const fields = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => !['created', 'updated', 'id'].includes(k) && !(empty(a[k]) && empty(b[k])) && JSON.stringify(a[k]) !== JSON.stringify(b[k])).map(k => FL[k] || k);
     const diff = (list, old) => {
       const res = { add: [], change: [], same: 0, info: [] };
       for (const it of list) {

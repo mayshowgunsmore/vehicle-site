@@ -242,8 +242,8 @@
   const toDraft = (l, at) => ({ at, pick: l.custom ? CUSTOM : l.item, name: l.custom ? l.item : '', amount: l.amount ?? '', note: l.note || '' });
   function initLines() {
     const f = form; if (f.lines && f.draft !== undefined) return;
-    f.lines = f.isNew ? [] : L.fixLines(L.linesOf(f, carOf(f.vid)), L.serviceItems(carOf(f.vid)));
-    f.draft = f.lines.length ? null : { ...blank(), pick: (f.items || [])[0] || '' };
+    f.lines = f.isNew ? [] : L.fixLines(L.linesOf(f), L.serviceItems(carOf(f.vid)));
+    f.draft = f.lines.length ? null : blank();
     const s = L.lineSum(f.lines); f.auto = L.num(f.amount) == null || s === +f.amount;
     if (f.auto) f.amount = s ?? '';
   }
@@ -406,7 +406,7 @@
   const full = () => `每個人最多 ${L.CAR_MAX} 輛車，停用的車也算在內。刪除不要的車才會空出名額。`;
   function openCar(v, toMine) {
     if (!v && cars.length >= L.CAR_MAX) { toast(full()); return; }
-    carForm = v ? JSON.parse(JSON.stringify(v)) : { name: '', plate: '', kind: 'moto', power: 'gas', cc: '', made: '', reg: '', insp: '', odo0: '', mute: [], plans: [], isNew: true };
+    carForm = v ? JSON.parse(JSON.stringify(v)) : { name: '', plate: '', kind: 'moto', power: 'gas', cc: '', made: '', reg: '', insp: '', odo0: '', mute: [], isNew: true };
     initRows(carForm);
     drawCarForm(); $('car').showModal();
     if (toMine) $('c-mine').scrollIntoView({ block: 'start' });
@@ -569,7 +569,7 @@
     for (const p of rows) if (p.was && p.item !== p.was) map[p.was] = p.item;
     for (const g of gone) map[g.was] = null;
     const mine = old ? recs.filter(r => r.vid === old.id && r.type === 'service') : [];
-    const used = k => mine.filter(r => L.linesOf(r, old).some(l => !l.custom && l.item === k)).length;
+    const used = k => mine.filter(r => L.linesOf(r).some(l => !l.custom && l.item === k)).length;
     const dels = Object.keys(map).filter(k => map[k] == null), rens = Object.keys(map).filter(k => map[k] != null);
     if (dels.length) {
       const text = [...dels.map(k => `刪除「${k}」：${used(k) ? used(k) + ' 筆紀錄的這一項改成「其他」，名稱和金額都留著，只是不再追蹤。' : '還沒有紀錄用到。'}`), ...rens.map(k => `「${k}」改名成「${map[k]}」：${used(k)} 筆紀錄一起改。`)].join('\n');
@@ -578,7 +578,7 @@
     let changed = old ? mine.map(r => L.retag(r, old, map) || r) : [];
     /* 刪掉後又加回同名的（或改成以前刪掉的名稱）：問一次要不要把舊紀錄接回來 */
     const fresh = rows.filter(p => !p.was || p.item !== p.was).map(p => p.item);
-    const back = old ? fresh.map(k => [k, changed.filter(r => L.linesOf(r, old).some(l => l.custom && l.item === k)).length]).filter(x => x[1]) : [];
+    const back = old ? fresh.map(k => [k, changed.filter(r => L.linesOf(r).some(l => l.custom && l.item === k)).length]).filter(x => x[1]) : [];
     let linked = 0;
     if (back.length && await ask('把舊紀錄接回來？', back.map(([k, n]) => `「${k}」：有 ${n} 筆紀錄的這一項目前是「其他」（以前刪掉的同名項目），接回來就會一起追蹤。`).join('\n') + '\n選「不要接回」的話，舊紀錄維持「其他」。', '接回舊紀錄', '不要接回', true)) {
       changed = changed.map(r => back.reduce((x, [k]) => L.relink(x, old, k) || x, r)); linked = back.length;
@@ -807,7 +807,7 @@
       state(st, o) { gate(st, o); clearTimeout(slow); if (st === 'in') slow = setTimeout(() => { if (!loaded()) banner('還連不到紀錄資料，網路恢復後會自動更新。'); }, 10000); },
       data(col, list, live) {
         if (col === 'vehicles') cars = list.sort((a, b) => (a.created || 0) - (b.created || 0));
-        else recs = list.map(L.upgrade).filter(r => L.isDate(r.date) && L.TYPES[r.type]);
+        else recs = list.filter(r => L.isDate(r.date) && L.TYPES[r.type]);
         ready[col] = true; if (live && loaded()) { clearTimeout(slow); banner(''); }
         draw(); restore();
         if (live && loaded() && !offered && !Store.guest) { offered = true; offerMove(false); }
