@@ -401,11 +401,9 @@
     const others = cars.filter(c => c.id !== f.id);
     const row = (p, i) => {
       const name = !p.was || p.edit ? `<input aria-label="${p.was ? '「' + esc(p.was) + '」的新名稱' : '新項目名稱'}" id="pl-n${i}" maxlength="20" placeholder="${p.was ? esc(p.was) : '項目名稱'}" value="${esc(p.item)}" autocomplete="off">` : `<strong>${esc(p.item)}</strong>`;
-      const acts = [i > 0 && `<button type="button" class="link" data-row-do="up" data-i="${i}" aria-label="${esc(p.item || '這一項')}往上移">上移</button>`,
-        i < f.rows.length - 1 && `<button type="button" class="link" data-row-do="down" data-i="${i}" aria-label="${esc(p.item || '這一項')}往下移">下移</button>`,
-        p.was && (p.edit ? `<button type="button" class="link" data-row-do="back" data-i="${i}">不改名</button>` : `<button type="button" class="link" data-row-do="rename" data-i="${i}" aria-label="改名${esc(p.item)}">改名</button>`),
+      const acts = [p.was && (p.edit ? `<button type="button" class="link" data-row-do="back" data-i="${i}">不改名</button>` : `<button type="button" class="link" data-row-do="rename" data-i="${i}" aria-label="改名${esc(p.item)}">改名</button>`),
         `<button type="button" class="link" data-row-do="del" data-i="${i}" aria-label="刪除${esc(p.was || p.item || '這一項')}">刪除</button>`].filter(Boolean).join('　');
-      return `<div class="plan items4" data-row="${i}"><div class="mine">${name}<span class="small">${acts}</span></div><input aria-label="${esc(p.item || '這一項')}，公里" id="pl-k${i}" ${NUM} value="${esc(p.km)}"><input aria-label="${esc(p.item || '這一項')}，月" id="pl-m${i}" ${NUM} value="${esc(p.months)}"><input type="checkbox" aria-label="追蹤${esc(p.item || '這一項')}" id="pl-o${i}" ${p.on ? 'checked' : ''}></div>`;
+      return `<div class="plan items4" data-row="${i}"><div class="mine">${name}<span class="small">${acts}</span></div><input aria-label="${esc(p.item || '這一項')}，公里" id="pl-k${i}" ${NUM} value="${esc(p.km)}"><input aria-label="${esc(p.item || '這一項')}，月" id="pl-m${i}" ${NUM} value="${esc(p.months)}"><input type="checkbox" aria-label="追蹤${esc(p.item || '這一項')}" id="pl-o${i}" ${p.on ? 'checked' : ''}><button type="button" class="grip" id="pl-g${i}" data-grip="${i}" title="按住拖拉排順序" aria-label="移動「${esc(p.item || p.was || '這一項')}」，現在第 ${i + 1} 項，共 ${f.rows.length} 項。按住拖拉，或用上下鍵移動"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>`;
     };
     $('car-t').textContent = f.isNew ? '新增車輛' : '修改車輛'; $('car-del').hidden = !!f.isNew;
     $('car-b').innerHTML = `<div class="g2">${inp('c-name', '名稱', f.name, 'placeholder="例如：通勤機車" maxlength="20"')}${inp('c-plate', '車牌', f.plate, 'maxlength="10" autocapitalize="characters" autocomplete="off"')}</div>
@@ -414,9 +412,9 @@
       <div class="g2">${inp('c-made', '出廠年月', f.made, 'type="month" placeholder="2020-05"')}${inp('c-reg', '發照日期', f.reg, 'type="date"')}</div><p class="hint">兩個日期都在行照上，用來計算${inspects ? '驗車' : ''}${inspects && emits ? '和' : ''}${emits ? '排氣定檢' : ''}${inspects || emits ? '時間' : '領牌年度'}。</p>
       ${inspects ? inp('c-insp', '下次指定檢驗日（選填）', f.insp, 'type="date"', '<span class="hint">行照上的日期和網站算的不同時才填。</span>') : ''}
       ${inp('c-odo0', '開始記錄時的里程（公里）', f.odo0, NUM)}
-      <div class="f" id="c-mine">保養項目<span class="hint">保養維修的選單照這個順序。勾「追蹤」才會提醒，里程和月數先到的先提醒，都填 0 就只顯示用了多久。先放常見的參考值，請照你的車主手冊修改。改名時舊紀錄一起改；刪除後舊紀錄的這一項改成「其他」，名稱和金額都留著。</span>
+      <div class="f" id="c-mine">保養項目<span class="hint">保養維修的選單照這個順序，按住每列最右邊的 ≡ 拖拉就能排順序。勾「追蹤」才會提醒，里程和月數先到的先提醒，都填 0 就只顯示用了多久。先放常見的參考值，請照你的車主手冊修改。改名時舊紀錄一起改；刪除後舊紀錄的這一項改成「其他」，名稱和金額都留著。</span>
         ${f.isNew && others.length ? `<label>清單從哪裡來（選填）<select id="c-copy"><option value="">照車種的預設項目</option>${others.map(c => `<option value="${esc(c.id)}" ${f.copy === c.id ? 'selected' : ''}>複製「${esc(c.name)}」的清單</option>`).join('')}</select></label>` : ''}
-        <div class="plan items4 small mute"><span>項目</span><span>公里</span><span>月</span><span>追蹤</span></div>
+        <div class="plan items4 small mute"><span>項目</span><span>公里</span><span>月</span><span>追蹤</span><span>排序</span></div>
         ${f.rows.map(row).join('')}
         <p class="small mute" id="c-count">共 ${named} 項，每輛車最多 ${L.ITEM_MAX} 項（不追蹤的也算）。</p>
         <div class="acts" style="justify-content:flex-start">${room > 0 ? '<button type="button" class="btn" data-row-do="add">＋ 新增項目</button>' : ''}${miss.length && room > 0 ? `<button type="button" class="btn" data-row-do="fill">補上這個車種的預設項目（還沒有的 ${miss.length} 項）</button>` : ''}</div>
@@ -440,21 +438,89 @@
     if (f.auto && !sameRows(before, f.rows)) f.auto = false;
     return f;
   }
-  /* 保養項目的按鈕：上移、下移、改名、不改名、刪除、不刪除、新增、補上預設 */
+  /* 保養項目的按鈕：改名、不改名、刪除、不刪除、新增、補上預設（排順序用最右邊的把手，見下面「拖拉排序」） */
   function rowDo(act, i) {
     const f = readCar(), p = f.rows[i];
-    if (act === 'up' || act === 'down') { const j = act === 'up' ? i - 1 : i + 1; [f.rows[i], f.rows[j]] = [f.rows[j], f.rows[i]]; f.auto = false; }
-    else if (act === 'rename') p.edit = true;
+    if (act === 'rename') p.edit = true;
     else if (act === 'back') { p.item = p.was; p.edit = false; }
     else if (act === 'del') { f.rows.splice(i, 1); if (p.was) f.gone.push({ ...p, item: p.was, edit: false, at: i }); f.auto = false; }
     else if (act === 'undo') { const g = f.gone.splice(i, 1)[0]; f.rows.splice(Math.min(g.at, f.rows.length), 0, g); }
     else if (act === 'add') { f.rows.push({ item: '', km: '', months: '', on: true }); f.auto = false; }
     else if (act === 'fill') { f.rows.push(...L.missingPresets(f, f.rows.filter(x => x.item)).slice(0, L.ITEM_MAX - f.rows.length).map(x => ({ ...x }))); f.auto = false; }
     drawCarForm();
-    const at = act === 'up' ? i - 1 : act === 'down' ? i + 1 : act === 'add' ? f.rows.length - 1 : i;
-    const to = act === 'rename' || act === 'add' ? $('pl-n' + at) : act === 'up' || act === 'down' ? document.querySelector(`[data-row-do="${act}"][data-i="${at}"]`) || $('pl-k' + at) : act === 'fill' || act === 'undo' ? $('c-count') : null;
+    const at = act === 'add' ? f.rows.length - 1 : i;
+    const to = act === 'rename' || act === 'add' ? $('pl-n' + at) : act === 'fill' || act === 'undo' ? $('c-count') : null;
     if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' }); }
   }
+  /* v3.1 拖拉排序：只有每列最右邊的把手能拖。手指按住 0.3 秒、沒移動才開始（按下就滑＝照常捲動），滑鼠按住直接拖；
+     拖到清單上下邊緣自動捲動；把手也能用鍵盤上下鍵移、Esc 取消。拖的時候只移動畫面，放開才改順序，按「儲存車輛」才存 */
+  const HOLD = 300, SLOP = 8, EDGE = 60;
+  let drag = null, hold = null;
+  function moveRow(i, j) {
+    const f = readCar(); if (!f || i === j || j < 0 || j >= f.rows.length) return;
+    const [p] = f.rows.splice(i, 1); f.rows.splice(j, 0, p); f.auto = false;
+    drawCarForm();
+    const r = document.querySelector(`#car-b [data-row="${j}"]`); if (!r) return;
+    $('pl-g' + j).focus({ preventScroll: true }); r.scrollIntoView({ block: 'nearest' });
+    r.classList.add('moved'); setTimeout(() => r.classList.remove('moved'), 1200);
+  }
+  function grab(g, y, touch) {
+    const box = $('car-b'), rows = [...box.querySelectorAll('[data-row]')], i = +g.dataset.grip, top = box.getBoundingClientRect().top;
+    const at = rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top - top + box.scrollTop, h: b.height }; });
+    if (!rows[i]) return;
+    const gap = at[i + 1] ? at[i + 1].top - at[i].top - at[i].h : i ? at[i].top - at[i - 1].top - at[i - 1].h : 0;
+    drag = { i, j: i, rows, at, box, gap, y0: y - top + box.scrollTop, y, touch };
+    rows[i].classList.add('lift'); document.body.classList.add('dragging');
+    if (touch && navigator.vibrate) try { navigator.vibrate(15); } catch (e) { }
+    tick();
+  }
+  function place() {
+    const d = drag, me = d.at[d.i], last = d.at[d.at.length - 1], step = me.h + d.gap;
+    const dy = Math.max(d.at[0].top - me.top, Math.min(last.top + last.h - me.top - me.h, d.y - d.box.getBoundingClientRect().top + d.box.scrollTop - d.y0));
+    const mid = me.top + me.h / 2 + dy;
+    d.j = d.at.filter((a, k) => k !== d.i && a.top + a.h / 2 < mid).length;
+    d.rows.forEach((r, k) => { r.style.transform = k === d.i ? `translateY(${dy}px)` : k > d.i && k <= d.j ? `translateY(${-step}px)` : k < d.i && k >= d.j ? `translateY(${step}px)` : ''; });
+  }
+  function tick() {
+    const d = drag; if (!d) return;
+    const b = d.box.getBoundingClientRect(), v = d.y < b.top + EDGE ? d.y - b.top - EDGE : d.y > b.bottom - EDGE ? d.y - b.bottom + EDGE : 0;
+    if (v) d.box.scrollTop += Math.max(-20, Math.min(20, v / 3));
+    place(); d.raf = requestAnimationFrame(tick);
+  }
+  function drop(ok) {
+    const d = drag; if (!d) return; drag = null; cancelAnimationFrame(d.raf);
+    document.body.classList.remove('dragging');
+    d.rows.forEach(r => { r.style.transform = ''; r.classList.remove('lift'); });
+    if (ok && d.j !== d.i) moveRow(d.i, d.j);
+  }
+  const unhold = () => { if (hold) { clearTimeout(hold.t); hold = null; } };
+  $('car-b').addEventListener('touchstart', e => {
+    unhold(); const g = e.target.closest('[data-grip]'); if (!g || e.touches.length > 1 || drag) return;
+    const t = e.touches[0]; hold = { x: t.clientX, y: t.clientY, t: setTimeout(() => { const h = hold; hold = null; if (h && g.isConnected) grab(g, h.y, true); }, HOLD) };
+  }, { passive: true });
+  $('car-b').addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    if (drag && drag.touch) { if (e.cancelable) e.preventDefault(); drag.y = t.clientY; }
+    else if (hold && Math.hypot(t.clientX - hold.x, t.clientY - hold.y) > SLOP) unhold(); // 還沒按滿 0.3 秒就移動：當成捲動
+  }, { passive: false });
+  $('car-b').addEventListener('touchend', e => { unhold(); if (drag && drag.touch) { if (e.cancelable) e.preventDefault(); drop(true); } });
+  $('car-b').addEventListener('touchcancel', () => { unhold(); if (drag && drag.touch) drop(false); });
+  $('car-b').addEventListener('contextmenu', e => { if (e.target.closest('[data-grip]')) e.preventDefault(); }); // 長按不跳出選單
+  $('car-b').addEventListener('pointerdown', e => {
+    const g = e.target.closest('[data-grip]'); if (!g || e.pointerType === 'touch' || e.button !== 0 || drag) return;
+    e.preventDefault(); g.focus({ preventScroll: true });
+    const id = e.pointerId, x = e.clientX, y = e.clientY; try { g.setPointerCapture(id); } catch (err) { }
+    const mv = ev => { if (ev.pointerId !== id) return; if (!drag && Math.hypot(ev.clientX - x, ev.clientY - y) > 3) grab(g, y, false); if (drag) drag.y = ev.clientY; };
+    const up = ev => { if (ev.pointerId !== id) return; for (const k of ['pointermove', 'pointerup', 'pointercancel']) g.removeEventListener(k, k === 'pointermove' ? mv : up); if (drag && !drag.touch) drop(ev.type === 'pointerup'); };
+    g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+  });
+  $('car-b').addEventListener('keydown', e => {
+    const g = e.target.closest && e.target.closest('[data-grip]'); if (!g || drag || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault(); const i = +g.dataset.grip; moveRow(i, i + (e.key === 'ArrowUp' ? -1 : 1));
+  });
+  $('car').addEventListener('cancel', e => { if (drag) { e.preventDefault(); drop(false); } }); // 拖的時候按 Esc 只取消拖拉
+  $('car').addEventListener('close', () => { unhold(); drop(false); });
+
   async function saveCar() {
     const f = readCar(), err = m => { $('car-err').textContent = m; $('car-err').scrollIntoView({ block: 'nearest' }); };
     const name = f.name.trim() || f.plate.trim();
