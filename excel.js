@@ -24,7 +24,8 @@
     ['保養維修', ['service'], ['date', 'car', 'item', 'odo', 'amount', 'labor', 'shop', 'note']],
     ['保險', ['insurance'], ['car', 'company', 'item', 'start', 'end', 'amount', 'date', 'note']],
     ['稅費', ['tax'], ['year', 'car', 'item', 'amount', 'paid', 'date', 'note']],
-    ['其他', ['other'], ['date', 'car', 'item', 'amount', 'odo', 'shop', 'note']]
+    ['其他', ['other'], ['date', 'car', 'item', 'amount', 'odo', 'shop', 'note']],
+    ['里程', ['odo'], ['date', 'car', 'odo', 'note']] // v3.7 直接更新的目前里程
   ];
   /* 保養維修明細：一項一列，匯入時用「紀錄編號」接回那一筆保養 */
   const LINE = [
@@ -101,7 +102,7 @@
     });
 
     /* 年度統計：用公式加總「全部紀錄」，在 Excel 改了金額會跟著變 */
-    const ws = wb.addWorksheet('年度統計'), T = Object.keys(L.TYPES);
+    const ws = wb.addWorksheet('年度統計'), T = L.SPEND; // 「里程」不算花費，不放這張
     ws.columns = [{ header: '年度', width: 10 }, ...T.map(t => ({ header: L.TYPES[t], width: 12, style: { numFmt: FMT.int } })), { header: '合計', width: 13, style: { numFmt: FMT.int } }];
     [...new Set(recs.map(r => +r.date.slice(0, 4)))].sort().forEach((y, i) => {
       const n = i + 2, of = recs.filter(r => +r.date.slice(0, 4) === y);
@@ -250,6 +251,7 @@
       if (type !== 'service') keep(rr, RF, r, was && was.type === type ? was : null);
       else keep(rr, Object.fromEntries(Object.entries(RF).filter(([h]) => !['工資', '項目'].includes(h))), r, was && was.type === type ? was : null);
       if (type === 'insurance' && (!(r.items || []).length || !r.end)) { why('保險缺險種或迄日'); continue; }
+      if (type === 'odo') { if (r.odo == null) { why('「里程」類別要填里程'); continue; } r.amount = null; r.shop = ''; } // v3.7
       // 沒有編號的列（在 Excel 新加的）：網站上或這個檔案裡已經有一樣的就不再新增
       if (!own) { const k = fp(r); if (records.some(z => fp(z) === k) || recs.some(z => fp(z) === k)) { dup++; continue; } }
       else if (!was) ghost.recs.push(r);

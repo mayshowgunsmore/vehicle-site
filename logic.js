@@ -4,8 +4,10 @@
 
   /* ---------- 選項 ---------- */
   const TYPES = {
-    fuel: '加油', service: '保養維修', insurance: '保險', tax: '稅費', other: '其他'
+    fuel: '加油', service: '保養維修', insurance: '保險', tax: '稅費', other: '其他', odo: '里程'
   };
+  /* 記一筆的類別按鈕、花費統計用的（「里程」另外從頁首和儀表板更新，v3.7） */
+  const SPEND = ['fuel', 'service', 'insurance', 'tax', 'other'];
   const POWER = { gas: '汽油', hybrid: '油電', diesel: '柴油', ev: '電動' };
   const KIND = { moto: '機車', car: '汽車' };
   const TAXES = { plate: '使用牌照稅', road: '公路養管費（原汽燃費）', etc: '其他稅費' };
@@ -80,7 +82,7 @@
   /* ---------- 紀錄 ---------- */
   const num = x => (x === '' || x == null || isNaN(+x)) ? null : +x;
   const byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (num(a.odo) ?? 0) - (num(b.odo) ?? 0) || (a.created || 0) - (b.created || 0);
-  const counts = r => r.type !== 'tax' || r.paid !== false; // 還沒繳的稅費不算花費
+  const counts = r => r.type !== 'odo' && (r.type !== 'tax' || r.paid !== false); // 還沒繳的稅費、「里程」不算花費
   const cost = r => counts(r) ? (num(r.amount) || 0) : 0;
   const sum = (list, f) => list.reduce((s, x) => s + f(x), 0);
   const odoNow = (v, recs) => recs.reduce((m, r) => r.vid === v.id && num(r.odo) != null ? Math.max(m, +r.odo) : m, num(v.odo0) || 0);
@@ -95,6 +97,35 @@
     if (next) return `比 ${next.date} 記的 ${(+next.odo).toLocaleString()} 公里還多`;
     return null;
   };
+  /* ---------- 直接更新目前里程（v3.7）：類別「里程」（odo）只有日期、里程、備註，不算花費 ---------- */
+  const ODO_JUMP = 5000; // 一次多這麼多公里先問一次，防多打一個 0
+  const isOdo = r => r.type === 'odo';
+  const byKm = (a, b) => +a.odo - +b.odo || byDate(a, b);
+  const recName = (r, v) => r.type === 'fuel' ? fuelName(v) : TYPES[r.type];
+  /* 目前里程是哪一筆記的：{ km, rec }；rec 為 null 表示用的是車輛設定的起始里程（或還沒有里程） */
+  const odoInfo = (v, recs) => {
+    const km = odoNow(v, recs), top = recs.filter(r => r.vid === v.id && num(r.odo) != null).sort(byKm).pop();
+    return { km, rec: top && +top.odo >= km ? top : null };
+  };
+  /* 同一輛車同一天已經有的「里程」紀錄（再更新就蓋掉它） */
+  const odoSameDay = (v, recs, date) => recs.find(r => r.vid === v.id && isOdo(r) && r.date === date) || null;
+  /* 更新里程前的檢查（id＝正在改或要蓋掉的那一筆，不拿來比）：
+     { block, rec }＝不能存（rec 是打錯時要去改的那一筆）；{ jump }＝比目前多很多，先問；{ same }＝跟目前一樣；{}＝可以存 */
+  function odoUpdate(v, recs, val, date, id) {
+    const o = num(val);
+    if (o == null || o < 0) return { block: '請填里程（公里）。' };
+    const mine = recs.filter(r => r.vid === v.id && r.id !== id && num(r.odo) != null), km = n => (+n).toLocaleString();
+    const before = mine.filter(r => r.date <= date && +r.odo > o).sort(byKm).pop();
+    if (before) return { block: `比 ${before.date} ${recName(before, v)}記的 ${km(before.odo)} 公里還少`, rec: before };
+    const after = mine.filter(r => r.date > date && +r.odo < o).sort(byDate)[0];
+    if (after) return { block: `比 ${after.date} ${recName(after, v)}記的 ${km(after.odo)} 公里還多`, rec: after };
+    const base = num(v.odo0) || 0;
+    if (o < base) return { block: `比車輛設定的起始里程 ${km(base)} 公里還少` };
+    const now = odoNow(v, mine);
+    if (o === now) return { same: true };
+    const old = recs.find(r => r.id === id && num(r.odo) != null), ref = Math.max(now, old ? +old.odo : 0); // 和畫面上看到的比（含要蓋掉的那筆）
+    return o - ref > ODO_JUMP ? { jump: o - ref } : {};
+  }
 
   /* 保養明細：一筆保養有很多項 lines=[{item, amount, note, custom}]。
      custom 是自訂項目，工資和自訂項目都不追蹤更換週期。items 只留項目名稱，給列表和搜尋用。 */
@@ -281,6 +312,6 @@
   /* 最近 n 個月（含本月），舊到新 */
   const lastMonths = (t, n) => Array.from({ length: n }, (_, i) => addMonths(monthStart(t), i - n + 1).slice(0, 7));
 
-  const api = { TYPES, POWER, KIND, TAXES, INS, OTHERS, GRADES, isDate, today, addDays, addMonths, diffDays, isEv, isHeavy, unit, fuelName, plateStyle, presetPlans, plansOf, listOf, withList, relink, ITEM_MAX, CAR_MAX, REC_WARN, serviceItems, LABOR, cleanLine, linesOf, fixLines, retag, itemsOf, lineSum, laborOf, num, byDate, cost, sum, odoNow, odoCheck, economy, perKm, planStatus, reminders, lastMonths };
+  const api = { TYPES, POWER, KIND, TAXES, INS, OTHERS, GRADES, isDate, today, addDays, addMonths, diffDays, isEv, isHeavy, unit, fuelName, plateStyle, presetPlans, plansOf, listOf, withList, relink, ITEM_MAX, CAR_MAX, REC_WARN, serviceItems, LABOR, cleanLine, linesOf, fixLines, retag, itemsOf, lineSum, laborOf, num, byDate, cost, sum, odoNow, odoCheck, SPEND, ODO_JUMP, isOdo, odoInfo, odoSameDay, odoUpdate, economy, perKm, planStatus, reminders, lastMonths };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
 })(this);

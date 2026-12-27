@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="3.6">
+<meta name="version" content="3.7">
 <title>汽機車保養紀錄</title>
 <meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
@@ -57,6 +57,8 @@ header h1{font-size:18px}#guest-tag{font-weight:600;margin-top:2px}
 .odo i{font:600 30px/44px var(--num);width:32px;text-align:center;background:var(--road);color:#fff;border-radius:4px;box-shadow:inset 0 9px 8px -7px #000,inset 0 -9px 8px -7px #000}
 .odo i.z{color:#85898f}.odo u{align-self:end;text-decoration:none;font-weight:600;margin-left:6px}
 #dash .btn{min-height:52px;font-size:18px;padding-inline:26px;margin-left:auto}
+.odo-go{border:0;background:none;padding:4px 6px 6px;margin:-4px -6px -6px;color:inherit;font:inherit;text-align:left;border-radius:8px;cursor:pointer;display:block}.odo-go:hover{background:rgb(0 0 0/.08)}.odo-go:focus-visible{outline:3px solid var(--on-cone)}
+.odo-go .ol{font-weight:600;display:inline-flex;gap:6px;align-items:center}.odo-go .ol svg{opacity:.85}
 .lane{height:14px;background:var(--road);position:relative}.lane::after{content:"";position:absolute;inset:6px 0;background:repeating-linear-gradient(90deg,#fff 0 34px,transparent 34px 62px)}
 nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
 nav .wrap{display:flex;gap:4px}
@@ -177,6 +179,7 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark
 <style>
 dialog{width:min(640px,100%);max-width:100%;max-height:100dvh;margin:auto;padding:0;border:0;border-radius:14px;background:var(--bg);color:var(--ink)}
 dialog::backdrop{background:rgb(15 16 18/.6)}
+#odo{width:min(480px,calc(100% - 24px))}
 dialog form{display:flex;flex-direction:column;max-height:min(100dvh,900px)}
 .top{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
 .body{overflow-y:auto;padding:18px 20px;display:grid;gap:16px}
@@ -220,7 +223,7 @@ body.dragging,body.dragging *{user-select:none;-webkit-user-select:none;cursor:g
 .cars .btn{flex:none}
 .cars-off{margin:28px 0 8px;color:var(--mute)}
 .dash1{display:grid;gap:30px}.dash1 h3{margin:0 0 12px}
-.facts{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:6px}
+.facts{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:6px}.dash1 .acts{flex-wrap:wrap}
 .meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.meter i{display:block;height:100%;background:var(--mute)}.meter i.now{background:var(--cone)}.meter i.over{background:var(--brake)}
 .plans{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:4px 34px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
 .prow{display:grid;gap:6px;width:100%;padding:10px 6px;border:0;background:none;text-align:start;color:inherit;border-radius:8px}button.prow:hover{background:var(--panel)}
@@ -228,6 +231,7 @@ body.dragging,body.dragging *{user-select:none;-webkit-user-select:none;cursor:g
 .meter.big{display:block;height:14px;border-radius:7px}.meter i.later{background:var(--ok)}
 </style>
 <dialog id="rec" class="sheet" aria-labelledby="rec-t"><form method="dialog" novalidate><div class="top"><h2 id="rec-t"></h2><button type="button" class="btn" data-do="close">取消</button></div><div class="body" id="rec-b"></div><div class="foot"><button type="button" class="btn bad" id="rec-del">刪除</button><button class="btn main" id="rec-save">儲存</button></div></form></dialog>
+<dialog id="odo" aria-labelledby="odo-t"><form method="dialog" novalidate><div class="top"><h2 id="odo-t"></h2><button type="button" class="btn" data-do="close">取消</button></div><div class="body" id="odo-b"></div><div class="foot"><button type="button" class="btn bad" id="odo-del">刪除</button><button class="btn main" id="odo-save">儲存</button></div></form></dialog>
 <dialog id="car" class="sheet" aria-labelledby="car-t"><form method="dialog" novalidate><div class="top"><h2 id="car-t"></h2><button type="button" class="btn" data-do="close">取消</button></div><div class="body" id="car-b"></div><div class="foot"><button type="button" class="btn bad" id="car-del">刪除</button><button class="btn main" id="car-save">儲存車輛</button></div></form></dialog>
 <dialog id="ask" aria-labelledby="ask-t"><div class="body"><h2 id="ask-t"></h2><p id="ask-p"></p></div><div class="foot"><button class="btn" id="ask-no" style="flex:1">取消</button><button class="btn bad" id="ask-yes" style="flex:1"></button></div></dialog>
 <div id="toast" hidden role="status"></div>

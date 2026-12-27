@@ -60,6 +60,7 @@
     const s = v.plate || v.name;
     return `<b class="${/[^\x00-\x7f]/.test(s) ? 'zh' : ''}">${esc(s)}${L.isEv(v) ? '<i>電動車</i>' : ''}</b>`;
   }
+  const PEN = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M13.5 3.5l3 3L7 16H4v-3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
   function drawTop() {
     const list = active(), sel = carOf(vid);
     if (sel && sel.archived) list.push(sel);
@@ -70,9 +71,11 @@
     if (!loaded()) { $('dash').innerHTML = '<p>讀取紀錄中…</p>'; return; }
     if (!list.length) { $('dash').innerHTML = '<p style="font-size:20px;font-weight:600">先新增第一輛車，就能開始記錄。</p><button class="btn dark" data-do="car-new">新增車輛</button>'; return; }
     let left = ''; // 選「全部」時只放「記一筆」，本月花費在首頁下方（v3.6）
-    if (sel) {
-      const s = String(L.odoNow(sel, recs)).split('.')[0].padStart(6, '0'); let lead = true;
-      left = `<div><span style="font-weight:600">目前里程</span><div class="odo n" aria-label="${L.odoNow(sel, recs)} 公里">${[...s].map((c, i) => { if (c !== '0' || i === s.length - 1) lead = false; return `<i class="${lead ? 'z' : ''}">${c}</i>`; }).join('')}<u>公里</u></div></div>`;
+    if (sel) { // v3.7：里程表可以點，直接更新目前里程（停用的車不行）
+      const km = L.odoNow(sel, recs), s = String(km).split('.')[0].padStart(6, '0'); let lead = true;
+      const meter = `<span class="odo n" aria-hidden="true">${[...s].map((c, i) => { if (c !== '0' || i === s.length - 1) lead = false; return `<i class="${lead ? 'z' : ''}">${c}</i>`; }).join('')}<u>公里</u></span>`;
+      left = sel.archived ? `<div><span style="font-weight:600">目前里程</span>${meter.replace('aria-hidden="true"', `aria-label="${money(km)} 公里"`)}</div>`
+        : `<button class="odo-go" id="odo-go" data-do="odo" aria-label="目前里程 ${money(km)} 公里，點一下更新"><span class="ol">目前里程${PEN}</span>${meter}</button>`;
     }
     $('dash').innerHTML = left + '<button class="btn dark" data-do="add">記一筆</button>';
   }
@@ -117,6 +120,7 @@
   const RECENT = 5;
   function spentHtml(list, t) {
     const one = (n, what) => `<div><div class="big">${money(n)} <small>元</small></div><span class="mute">${what}</span></div>`;
+    list = list.filter(r => !L.isOdo(r)); // 「里程」不算花費，也不算筆數（v3.7）
     return `<div class="pair trio">${one(L.sum(list.filter(r => r.date.startsWith(t.slice(0, 7))), L.cost), '本月')}${one(L.sum(list.filter(r => r.date.startsWith(t.slice(0, 4))), L.cost), '今年')}${one(L.sum(list, L.cost), '全部 ' + money(list.length) + ' 筆')}</div>`;
   }
   function drawHome() {
@@ -135,7 +139,7 @@
         : none + `<ul class="list">${show.map((m, i) => `<li><button class="row" data-due="${i}"><strong>${esc(m.title)}</strong><span class="tag ${m.state}">${esc(m.text)}</span><span class="sub">${esc([vid ? '' : carOf(m.vid).name, m.sub].filter(Boolean).join('，'))}</span></button></li>`).join('')}</ul>` + (list.length > show.length ? `<button class="btn" data-do="all-due" style="margin-top:14px">再看 ${list.length - show.length} 項</button>` : '');
     const s = scope(), y = t.slice(0, 4), m = t.slice(0, 7);
     $('spent').innerHTML = spentHtml(s, t);
-    const last = [...s].sort(L.byDate).reverse().slice(0, RECENT);
+    const last = [...s].filter(r => !L.isOdo(r)).sort(L.byDate).reverse().slice(0, RECENT); // 最近 5 筆不放「里程」，免得擠掉加油保養（v3.7）
     $('recent').innerHTML = last.length ? `<ul class="list">${last.map(r => recRow(r, true)).join('')}</ul>` : '<p class="mute">還沒有紀錄。</p>';
   }
 
@@ -167,7 +171,7 @@
     let keys = months, name = k => +k.slice(5) + '月', full = k => k.replace('-', ' 年 ') + ' 月';
     if (!keys) { const a = [...new Set(s.map(r => r.date.slice(0, 4)))].sort(); keys = Array.from({ length: +a[a.length - 1] - +a[0] + 1 }, (_, i) => String(+a[0] + i)); name = k => k; full = k => k + ' 年'; }
     const val = keys.map(k => L.sum(s.filter(r => r.date.startsWith(k)), L.cost)), max = Math.max(...val, 1), total = L.sum(s, L.cost);
-    const cat = Object.keys(L.TYPES).map(k => [L.TYPES[k], L.sum(s.filter(r => r.type === k), L.cost)]).filter(c => c[1] > 0).sort((a, b) => b[1] - a[1]);
+    const cat = L.SPEND.map(k => [L.TYPES[k], L.sum(s.filter(r => r.type === k), L.cost)]).filter(c => c[1] > 0).sort((a, b) => b[1] - a[1]);
     const who = vid ? cars.filter(c => c.id === vid) : cars.filter(c => s.some(r => r.vid === c.id));
     const rows = who.map(v => { const e = L.economy(v, s), p = L.perKm(v, s); return [v.name, money(L.sum(s.filter(r => r.vid === v.id), L.cost)), p ? money(p.km) : '', p ? dec(p.value, 2) : '', e.avg ? dec(e.avg) + ' ' + e.unit : '']; });
     const step = keys.length > 8 && innerWidth < 600 ? 2 : 1;
@@ -239,17 +243,20 @@
     const g = keep && document.querySelector(`#cars [data-sort="${keep.key}"] [data-grip="${keep.j}"]`);
     if (g) { if (fg || keep.t) g.focus({ preventScroll: true }); if (keep.t) g.closest('[data-crow]').classList.add('moved'); }
   }
+  /* 目前里程和是哪天記的（v3.7）：「12,345 公里（12/27 更新）」，今年以外的寫年份；只有起始里程就不寫日期 */
+  const md = d => (d.slice(0, 4) === L.today().slice(0, 4) ? '' : d.slice(0, 4) + '/') + +d.slice(5, 7) + '/' + +d.slice(8);
+  const odoFact = v => { const o = L.odoInfo(v, recs); return money(o.km) + ' 公里' + (o.rec ? '（' + md(o.rec.date) + ' 更新）' : ''); };
   /* 一輛車的儀表板：基本資料、提醒、保養進度、花費、最近紀錄 */
   function carDash(v) {
     const t = L.today(), mine = recs.filter(r => r.vid === v.id), y = t.slice(0, 4);
-    const facts = [L.KIND[v.kind] + '，' + L.POWER[v.power] + (v.cc ? '，' + v.cc + 'cc' : ''), v.made ? '出廠 ' + v.made : '', v.reg ? '發照 ' + v.reg : '', money(L.odoNow(v, recs)) + ' 公里'].filter(Boolean);
+    const facts = [L.KIND[v.kind] + '，' + L.POWER[v.power] + (v.cc ? '，' + v.cc + 'cc' : ''), v.made ? '出廠 ' + v.made : '', v.reg ? '發照 ' + v.reg : '', odoFact(v)].filter(Boolean);
     const rank = { over: 0, now: 1, later: 2 }, due = v.archived ? [] : L.reminders(v, recs, t).filter(m => m.kind !== 'service').sort((a, b) => rank[a.state] - rank[b.state] || (a.sort < b.sort ? -1 : 1));
     drawCars.due = due;
-    const last = [...mine].sort(L.byDate).reverse().slice(0, RECENT), plans = planHtml(v, t);
+    const last = [...mine].filter(r => !L.isOdo(r)).sort(L.byDate).reverse().slice(0, RECENT), plans = planHtml(v, t);
     return `<p style="margin:0 0 6px"><a class="link" href="#cars">‹ 全部車輛</a></p>
       <div class="dash1">
       <div class="head" style="margin:0"><div><h2 style="margin:0">${esc(v.name)}${v.plate ? '　<span class="n">' + esc(v.plate) + '</span>' : ''}</h2><div class="facts mute">${facts.map(f => `<span>${esc(f)}</span>`).join('')}</div></div>
-        <div class="acts">${v.archived ? '' : '<button class="btn main" data-do="add-here">記一筆</button>'}<button class="btn" data-edit="${esc(v.id)}">修改</button></div></div>
+        <div class="acts">${v.archived ? '' : '<button class="btn main" data-do="add-here">記一筆</button><button class="btn" data-do="odo-here">更新里程</button>'}<button class="btn" data-edit="${esc(v.id)}">修改</button></div></div>
       ${v.archived ? '<p class="hint warn">這輛車已停用：紀錄都留著，但不再提醒。要再用的話按「修改」，取消勾選「已賣掉或報廢」。</p>' : !v.made || !v.reg ? '<p class="hint warn">還沒填出廠年月或發照日期，驗車和排氣定檢不會提醒。</p>' : ''}
       ${v.archived ? '' : `<section><h3>提醒</h3>${due.length ? `<ul class="list">${due.map((m, i) => `<li><button class="row" data-cdue="${i}"><strong>${esc(m.title)}</strong><span class="tag ${m.state}">${esc(m.text)}</span><span class="sub">${esc(m.sub || '')}</span></button></li>`).join('')}</ul>` : '<p class="mute">目前沒有要提醒的事。</p>'}</section>`}
       <section><h3>保養進度</h3>${plans || '<p class="mute">還沒有保養項目，按「修改」新增。</p>'}</section>
@@ -434,7 +441,7 @@
     $('rec-t').textContent = f.isNew ? '記一筆' : '修改紀錄';
     $('rec-del').hidden = f.isNew;
     $('rec-save').textContent = f.isNew ? f.type === 'service' ? '儲存整筆' : '儲存' : '儲存修改';
-    $('rec-b').innerHTML = `<div class="seg" data-seg>${Object.entries(L.TYPES).map(([k, n]) => `<button type="button" data-type="${k}" aria-pressed="${k === f.type}">${k === 'fuel' ? L.fuelName(v) : n}</button>`).join('')}</div>
+    $('rec-b').innerHTML = `<div class="seg" data-seg>${L.SPEND.map(k => [k, L.TYPES[k]]).map(([k, n]) => `<button type="button" data-type="${k}" aria-pressed="${k === f.type}">${k === 'fuel' ? L.fuelName(v) : n}</button>`).join('')}</div>
       <div class="g2"><label>車輛<select id="r-vid">${cars.filter(c => !c.archived || c.id === f.vid).map(c => `<option value="${esc(c.id)}" ${c.id === f.vid ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>${inp('r-date', f.type === 'insurance' || f.type === 'tax' ? '繳費日期' : '日期', f.date, 'type="date"')}</div>
       ${body}<label>備註<textarea id="r-note">${esc(f.note)}</textarea></label><p class="hint warn" id="rec-err" role="alert"></p>`;
     hints();
@@ -488,6 +495,49 @@
     const r = recs.find(x => x.id === form.id); if (!r) return;
     try { await write('records', r.id, null); form = null; $('rec').close(); toast('已刪除：' + title(r), '復原', () => save('records', r).catch(e => toast(why(e)))); }
     catch (e) { $('rec-err').textContent = why(e); }
+  }
+
+  /* ---------- 更新里程（v3.7） ----------
+     不用等加油或保養：頁首里程表、儀表板「更新里程」打開。存成類別「里程」的紀錄（日期、里程、備註），同一輛車同一天再更新就蓋掉當天那筆。
+     比前面的紀錄小（或比後面的大）擋下來並給「打開那筆」；比目前多 5,000 公里以上先問一次。 */
+  let odoForm = null;
+  function openOdo(id, r) {
+    const v = carOf(id); if (!v || v.archived) return;
+    const km = L.odoNow(v, recs);
+    odoForm = r ? { vid: v.id, id: r.id, created: r.created, date: r.date, km: r.odo ?? '', note: r.note || '' } : { vid: v.id, date: L.today(), km: km || '', note: '' };
+    drawOdo(); $('odo').showModal(); $('o-km').focus();
+  }
+  function drawOdo() {
+    const f = odoForm, v = carOf(f.vid), o = L.odoInfo(v, recs.filter(r => r.id !== f.id));
+    const from = o.rec ? `（${o.rec.date} ${L.isOdo(o.rec) ? '更新' : o.rec.type === 'fuel' ? L.fuelName(v) : L.TYPES[o.rec.type]}）` : o.km ? '（車輛設定的起始里程）' : '';
+    $('odo-t').textContent = (f.id ? '修改里程：' : '更新里程：') + v.name;
+    $('odo-del').hidden = !f.id;
+    $('odo-b').innerHTML = `${inp('o-km', '目前里程（公里）', f.km, 'type="number" inputmode="numeric" min="0" step="1" autocomplete="off"', `<span class="hint">${o.km ? `${f.id ? '其他紀錄' : '上次'}記到 ${money(o.km)} 公里${from}` : '還沒有里程紀錄。'}</span>`)}
+      ${inp('o-date', '日期', f.date, 'type="date"')}<label>備註<textarea id="o-note">${esc(f.note)}</textarea></label>
+      <p class="hint">更新後保養進度和提醒會馬上照新里程計算。同一天再更新會蓋掉當天那筆。</p><p class="hint warn" id="o-err" role="alert"></p>`;
+  }
+  const readOdo = () => { for (const k of ['km', 'date', 'note']) odoForm[k] = $('o-' + k).value; return odoForm; };
+  const odoErr = (m, rec) => { $('o-err').innerHTML = esc(m) + (rec ? ` <button type="button" class="link" data-orec="${esc(rec.id)}">打開那筆</button>` : ''); };
+  async function saveOdo() {
+    const f = readOdo(), v = carOf(f.vid); if (!v) return;
+    if (!L.isDate(f.date)) return odoErr('請填日期。');
+    if (f.date > L.today()) return odoErr('日期不能比今天晚。');
+    if (L.num(f.km) == null || +f.km < 0) return odoErr('請填里程（公里），只寫數字。');
+    const same = f.id ? null : L.odoSameDay(v, recs, f.date), was = f.id ? recs.find(r => r.id === f.id) : same;
+    const c = L.odoUpdate(v, recs, f.km, f.date, was && was.id);
+    if (c.block) return odoErr(c.block + '。' + (c.rec ? '如果是那一筆打錯了，先去改那一筆。' : ''), c.rec);
+    if (c.same && !was) { $('odo').close(); toast('和目前里程一樣，不用更新。'); return; }
+    if (c.jump && !await ask('確定是這個里程嗎？', `比目前的 ${money(+f.km - c.jump)} 公里多了 ${money(c.jump)} 公里，請確認沒有多打一個 0。`, '確定，儲存', '回去改', true)) { $('o-km').focus(); return; }
+    const r = { id: was ? was.id : X.newId('r'), vid: v.id, type: 'odo', date: f.date, odo: Math.round(+f.km), amount: null, note: f.note.trim() || (same && same.note) || '', created: was && was.created || Date.now(), updated: Date.now() };
+    $('odo-save').disabled = true;
+    try { await save('records', r); $('odo').close(); toast((same ? '已更新當天的里程：' : f.id ? '已修改里程：' : '已更新里程：') + money(r.odo) + ' 公里'); }
+    catch (e) { odoErr(why(e)); }
+    $('odo-save').disabled = false;
+  }
+  async function delOdo() {
+    const r = recs.find(x => x.id === odoForm.id); if (!r) return;
+    try { await write('records', r.id, null); $('odo').close(); toast('已刪除這筆里程：' + money(+r.odo) + ' 公里', '復原', () => save('records', r).catch(e => toast(why(e)))); }
+    catch (e) { odoErr(why(e)); }
   }
 
   /* ---------- 車輛表單 ---------- */
@@ -775,7 +825,7 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.car != null) { vid = d.car; mem.set('vid', vid); shown = 60; draw(); }
-    else if (d.rec) { const r = recs.find(x => x.id === d.rec); if (r) openRec(JSON.parse(JSON.stringify(r))); }
+    else if (d.rec || d.orec) { const r = recs.find(x => x.id === (d.rec || d.orec)); if (r && d.orec) $('odo').close(); if (r) (L.isOdo(r) ? openOdo(r.vid, r) : openRec(JSON.parse(JSON.stringify(r)))); }
     else if (d.due || d.cdue) { const m = d.due ? drawHome.list[+d.due] : drawCars.due[+d.cdue]; const r = m && recs.find(x => x.id === m.rec); if (r) openRec(JSON.parse(JSON.stringify(r))); else if (m && m.fill) openRec({ ...m.fill, vid: m.vid }); }
     else if (d.pitem != null) { const v = carOf(d.pcar); if (v && !v.archived) openRec({ type: 'service', items: [d.pitem], vid: v.id }); }
     else if (d.edit) openCar(carOf(d.edit));
@@ -786,7 +836,7 @@
     else if (d.line) lineDo(d.line, +d.i);
     else if (d.type) { readForm(); if (form.type === 'service' && d.type !== 'service' && form.auto) form.amount = ''; form.type = d.type; if (form.isNew) { form.shop = ''; form.items = null; form.item = null; } recall(); drawForm(); }
     else if (d.v != null) pick(b);
-    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); }, 'add-here': () => openRec({ vid: carPage }), 'log-here': () => { vid = carPage; mem.set('vid', vid); location.hash = '#log'; } }[d.do] || (() => { }))();
+    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); }, 'add-here': () => openRec({ vid: carPage }), odo: () => openOdo(vid), 'odo-here': () => openOdo(carPage), 'log-here': () => { vid = carPage; mem.set('vid', vid); location.hash = '#log'; } }[d.do] || (() => { }))();
   });
   function pick(b) {
     const box = b.parentElement, key = box.dataset.chips, inCar = $('car').contains(b);
@@ -826,6 +876,9 @@
   $('car').querySelector('form').addEventListener('submit', e => { e.preventDefault(); saveCar(); });
   $('rec').addEventListener('close', () => { form = null; }); $('car').addEventListener('close', () => { carForm = null; });
   $('rec-del').onclick = delRec; $('car-del').onclick = delCar;
+  $('odo').querySelector('form').addEventListener('submit', e => { e.preventDefault(); saveOdo(); });
+  $('odo').addEventListener('close', () => { odoForm = null; }); $('odo-del').onclick = delOdo;
+  $('odo-b').addEventListener('input', () => { $('o-err').textContent = ''; });
   for (const id of ['q', 'f-type', 'f-year']) $(id).addEventListener('input', () => { shown = 60; drawLog(); });
   $('range').onchange = drawStats; $('x-go').onclick = exportXlsx;
   $('i-file').onclick = e => { e.target.value = ''; }; // 改完同一個檔案再選一次也要重讀
