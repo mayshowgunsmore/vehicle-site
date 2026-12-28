@@ -77,7 +77,19 @@
       left = sel.archived ? `<div><span style="font-weight:600">目前里程</span>${meter.replace('aria-hidden="true"', `aria-label="${money(km)} 公里"`)}</div>`
         : `<button class="odo-go" id="odo-go" data-do="odo" aria-label="目前里程 ${money(km)} 公里，點一下更新"><span class="ol">目前里程${PEN}</span>${meter}</button>`;
     }
-    $('dash').innerHTML = left + '<button class="btn dark" data-do="add">記一筆</button>';
+    const box = $('dash').querySelector('.hplan ul'), top = box && sel && box.dataset.vid === sel.id ? box.scrollTop : 0; // 重畫時留住滑到的位置（換車就回到最上面）
+    $('dash').innerHTML = left + (view === 'home' && sel && !sel.archived ? homePlans(sel) : '') + '<button class="btn dark" data-do="add">記一筆</button>';
+    const nb = $('dash').querySelector('.hplan ul'); if (nb && top) nb.scrollTop = top;
+  }
+  /* 首頁頁首的保養進度（v4.0）：深灰小板子，只放記過而且有週期的項目，已用比例高的在上面；
+     板子一次看得到 3 項，其他上下滑動看；點一列跟儀表板一樣打開那一項最近一次的紀錄 */
+  const HOME_ROWS = 3;
+  function homePlans(v) {
+    const list = L.planStatus(v, recs, L.today()).filter(p => p.state).sort((a, b) => b.used - a.used);
+    if (!list.length) return '';
+    const more = list.length > HOME_ROWS;
+    return `<section class="hplan" aria-label="保養進度"><div class="hp-h"><strong>保養進度</strong><span>${more ? `共 ${list.length} 項，上下滑動看其他` : `共 ${list.length} 項`}</span></div>`
+      + `<ul class="${more ? 'more' : ''}" data-vid="${esc(v.id)}" ${more ? 'tabindex="0" aria-label="保養進度，共 ' + list.length + ' 項，可上下捲動"' : ''}>${list.map(p => `<li><button class="hrow" data-plast="${esc(p.last.id)}" data-pitem="${esc(p.item)}" aria-label="看${esc(p.item)}最近一次的紀錄，${esc(p.text)}"><span class="hn">${esc(p.item)}</span><span class="ht ${p.state}">${esc(p.text)}</span><span class="meter" aria-hidden="true"><i class="${p.state}" style="width:${Math.max(3, Math.min(100, p.used * 100))}%"></i></span></button></li>`).join('')}</ul></section>`;
   }
 
   /* ---------- 紀錄列 ---------- */
