@@ -817,7 +817,8 @@
     const nameOf = id => (cars.find(x => x.id === id) || c.add.find(x => x.id === id) || {}).name || '';
     const recName = o => [o.date, nameOf(o.vid), o.type === 'fuel' ? '加油' : L.TYPES[o.type], L.num(o.amount) == null ? '' : money(+o.amount) + ' 元'].filter(Boolean).join(' ');
     const changes = [...c.info.map(x => `車輛「${x.o.name}」：${x.fields.join('、')}`), ...r.info.map(x => `${recName(x.o)}：${x.fields.join('、')}`)];
-    const ghosts = [...plan.ghost.cars.map(x => `車輛「${x}」`), ...plan.ghost.recs.map(recName)];
+    // 帳號還沒有任何資料（剛換 Firebase 專案、新裝置第一次匯入）時，每筆都會「網站上沒有」，不列這段（v4.1）
+    const ghosts = cars.length || recs.length ? [...plan.ghost.cars.map(x => `車輛「${x}」`), ...plan.ghost.recs.map(recName)] : [];
     const nAdd = c.add.length + r.add.length, nAll = n;
     out.innerHTML = `<div class="empty"><h3>匯入前確認</h3><p>車輛：新增 ${c.add.length}、更新 ${c.change.length}、相同 ${c.same}<br>紀錄：新增 ${r.add.length}、更新 ${r.change.length}、相同 ${r.same}</p>`
       + (plan.dup ? `<p class="small">有 ${plan.dup} 列和網站上（或檔案裡）的紀錄一樣，當成同一筆，不會重複新增。</p>` : '')
