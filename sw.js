@@ -3,7 +3,7 @@
    第一次安裝馬上生效；之後的新版先等著，畫面按「更新」才換（app.js 送 'skip'）。
    Google 登入和 Firestore 的連線都不經過這裡（不攔、不存）。
    紀錄本身由 Firebase 存在手機上（訪客模式存在瀏覽器），不經過這裡。 */
-const NAME = 'vr-4.1';
+const NAME = 'vr-4.2';
 const FB = 'https://www.gstatic.com/firebasejs/13.5.1/';
 const OWN = ['./', 'index.html', 'firebase-config.js', 'logic.js', 'excel.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 const LIBS = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'].map(f => FB + f);
