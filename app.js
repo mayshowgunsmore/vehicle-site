@@ -15,7 +15,7 @@
   /* ---------- 存檔 ---------- */
   const why = e => {
     const c = e && e.code || '';
-    if (c === 'permission-denied') return '這個帳號不能修改這份紀錄，可能已經被移出名單，請找網站擁有者。';
+    if (c === 'permission-denied') return '這個帳號不能修改這份紀錄，可能已經被停用，請找網站擁有者。';
     if (c === 'resource-exhausted') return '今天的免費額度用完了，台灣時間下午 4 點（夏季下午 3 點）以後再試。';
     if (c === 'unauthenticated') return '登入已經過期，請重新整理後再登入。';
     if (c === 'quota') return '這台裝置的瀏覽器空間不夠，存不進去。請先匯出 Excel 備份，再刪掉一些舊紀錄。';
@@ -926,8 +926,8 @@
     const box = {
       noconfig: `<h2>網站還沒設定好</h2><p>擁有者還沒填入 Firebase 設定，暫時不能登入。</p>${GUEST}`,
       loading: '<h2>載入中…</h2>',
-      out: `<h2>登入後開始記錄</h2><p>用 Google 帳號登入。只有網站擁有者加進名單的帳號能使用。</p>${btn('g-in', '用 Google 帳號登入')}<p class="small" id="g-msg" role="status">${esc(o.msg || '')}</p><p class="small mute">${OWNER}</p>${GUEST}`,
-      denied: `<h2>你的帳號還沒開通</h2><p>請把下面這個 Gmail 告訴網站擁有者，加進名單後重新整理這一頁。</p><p class="n" style="font-size:20px;font-weight:600;overflow-wrap:anywhere">${esc(o.email || '')}</p><div style="display:flex;gap:10px;flex-wrap:wrap">${btn('g-again', '重新整理')}${btn('g-out', '換一個帳號', '')}</div><p class="small mute">${OWNER}</p>${GUEST}`,
+      out: `<h2>登入後開始記錄</h2><p>任何 Google 帳號都能用，紀錄只有自己看得到。</p>${btn('g-in', '用 Google 帳號登入')}<p class="small" id="g-msg" role="status">${esc(o.msg || '')}</p><p class="small mute">${OWNER}</p>${GUEST}`,
+      denied: `<h2>這個帳號已停用</h2><p>網站擁有者停用了下面這個帳號，不能讀取或修改紀錄。有問題請找網站擁有者。</p><p class="n" style="font-size:20px;font-weight:600;overflow-wrap:anywhere">${esc(o.email || '')}</p><div style="display:flex;gap:10px;flex-wrap:wrap">${btn('g-again', '重新整理')}${btn('g-out', '換一個帳號', '')}</div><p class="small mute">${OWNER}</p>${GUEST}`,
       error: `<h2>暫時不能使用</h2><p>${esc(o.msg || '')}</p>${btn('g-again', '重新整理')}${o.email ? btn('g-out', '登出', '') : ''}${GUEST}`
     }[state];
     $('gate').firstElementChild.innerHTML = box;
@@ -995,7 +995,7 @@
       pending(n) { $('sync').textContent = n ? `有 ${n} 筆還沒上傳，連上網路後會自動上傳。` : '全部紀錄都已經存進雲端。'; },
       error(e, when) {
         console.error(e && e.code);
-        if (when === 'sync') banner(e && e.code === 'permission-denied' ? '這個帳號不能讀取紀錄，可能已經被移出名單，請找網站擁有者。' : e && e.code === 'resource-exhausted' ? '今天的免費額度用完了，台灣時間下午 4 點（夏季下午 3 點）以後會恢復。' : '和紀錄資料的連線中斷了，請重新整理頁面。');
+        if (when === 'sync') banner(e && e.code === 'permission-denied' ? '這個帳號不能讀取紀錄，可能已經被停用，請找網站擁有者。' : e && e.code === 'resource-exhausted' ? '今天的免費額度用完了，台灣時間下午 4 點（夏季下午 3 點）以後會恢復。' : '和紀錄資料的連線中斷了，請重新整理頁面。');
         else toast('有紀錄沒有存進雲端：' + why(e) + ' 重新整理可以看到雲端上的樣子。');
       }
     });

@@ -2,7 +2,8 @@
    資料放在 users/<登入編號>/vehicles/<編號>、users/<登入編號>/records/<編號>，每個人只讀寫自己的。
    只讀有變動的：每份文件都有 updatedAt（伺服器時間）。打開時先拿這台裝置存著的，再只向伺服器要上次之後有改的。
    刪除不真的刪，改成 { deleted: true } 留著，其他裝置才同步得到。
-   名單：allowedUsers/<Gmail 地址> 有這份文件的帳號才能用（在 Firebase 主控台加）。
+   任何信箱驗證過的 Google 帳號都能用（v4.3 起拿掉 allowedUsers 名單）。
+   封鎖：blockedUsers/<小寫 Gmail> 有這份文件的帳號讀寫不了（在 Firebase 主控台加），畫面顯示「這個帳號已停用」。
    訪客模式（v2.1）：不登入、不碰 Firebase，資料只存在這台裝置的瀏覽器（localStorage 的 vr-guest:vehicles、vr-guest:records），不會同步。 */
 window.Store = (() => {
   const COLS = ['vehicles', 'records'];
@@ -37,16 +38,15 @@ window.Store = (() => {
   async function begin(me) {
     say('loading');
     await persist;
-    const email = (user.email || '').toLowerCase(), okKey = 'vr-ok:' + user.uid;
+    const email = (user.email || '').toLowerCase();
+    // 查自己有沒有被封鎖；沒網路查不到就先用這台裝置存著的（規則一樣會擋被封鎖的人寫入）
     try {
-      const d = await fs.doc('allowedUsers/' + email).get();
+      const d = await fs.doc('blockedUsers/' + email).get();
       if (me !== run) return;
-      if (!d.exists) { mem.del(okKey); return say('denied'); }
-      mem.set(okKey, '1');
+      if (d.exists) return say('denied');
     } catch (e) {
       if (me !== run) return;
-      if (e && e.code === 'permission-denied') { mem.del(okKey); return say('denied'); }
-      if (!mem.get(okKey)) return say('error', { msg: '第一次登入需要網路，連上網路後再重新整理。' });
+      if (e && e.code === 'permission-denied') return say('denied');
     }
     say('in');
     for (const c of COLS) sync(c, me);
