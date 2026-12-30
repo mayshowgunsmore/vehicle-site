@@ -9,3 +9,8 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "61309997856",
   appId: "1:61309997856:web:ea40b8cc345be26019fd45"
 };
+
+/* Google 登入的「用戶端 ID」（公開的，不是密碼；「用戶端密鑰」不要放）。iPhone 直接到 Google 登入用（v4.5）。
+   在 Google Cloud 主控台「憑證 > OAuth 2.0 用戶端 ID > Web client」複製，
+   同一頁「已授權的重新導向 URI」要有 https://mayshowgunsmore.github.io/vehicle-site/ 。換 Firebase 專案時要一起換。 */
+window.GOOGLE_CLIENT_ID = '61309997856-ht275ron6hk9chd3hp4o6l1c4jedomah.apps.googleusercontent.com';
