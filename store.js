@@ -12,13 +12,11 @@ window.Store = (() => {
   let guest = false;
   let H = {}, auth = null, fs = null, user = null, offs = [], data = {}, ok = {}, persist = Promise.resolve(false), waiting = 0, run = 0;
   const served = {}; // 每個類別第一次從伺服器拿到幾份（就是打開網站時讀了幾次），測試用
-  /* 直接到 Google 登入（v4.5）：整頁到 Google，選好帳號直接回到這個網站，不經過 Firebase 的中間頁
-     （<專案>.firebaseapp.com 那頁要靠瀏覽器暫存接續，iPhone 會擋住或清掉，畫面就停在 missing initial state）。
-     iPhone、iPad 一律用這個；其他裝置照舊開小視窗，小視窗被擋才用這個。
+  /* 直接到 Google 登入（v4.5 iPhone、iPad 開始，v4.6 起所有裝置都用這個，不再開小視窗）：整頁到 Google，選好帳號直接回到這個網站，
+     不經過 Firebase 的中間頁（<專案>.firebaseapp.com 那頁要靠瀏覽器暫存接續，iPhone 會擋住或清掉，畫面就停在 missing initial state）。
      回來時網址的 # 後面帶著這次的登入憑證，程式一載入就拿走並從網址清掉；state 對不上的不收。 */
   const DKEY = 'vr-oauth', DIRECT_MAX = 30 * 60000;
   const home = () => location.origin + location.pathname.replace(/index\.html$/, '');
-  const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let back = (() => {
     const q = new URLSearchParams(location.hash.slice(1));
     if (!q.has('state') || !(q.has('access_token') || q.has('error'))) return null;
@@ -29,7 +27,9 @@ window.Store = (() => {
     if (q.has('error')) return { code: q.get('error') === 'access_denied' ? 'user-cancelled' : q.get('error') };
     return { token: q.get('access_token') };
   })();
-  function goGoogle() {
+  /* 登入按鈕：回傳要寫在按鈕下面的字，正常離開到 Google 時是空的 */
+  function signIn() {
+    if (!window.GOOGLE_CLIENT_ID) return '網站還沒設定好 Google 登入，請找網站擁有者。';
     if (navigator.onLine === false) return signInWhy({ code: 'network' });
     const state = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
     mem.set(DKEY, JSON.stringify({ state, at: Date.now(), hash: location.hash }));
@@ -180,20 +180,9 @@ window.Store = (() => {
 
   function signInWhy(e) {
     const c = e && e.code || '';
-    if (/popup-closed|cancelled-popup|user-cancelled/.test(c)) return '';
-    if (/unauthorized-domain/.test(c)) return '這個網址還沒加進 Firebase 的已授權網域，請找網站擁有者。';
+    if (c === 'user-cancelled') return '';
     if (/network/.test(c)) return '連不到 Google，請檢查網路後再試一次。';
     return '登入沒有成功，請再試一次。';
-  }
-  async function signIn() {
-    const direct = !!window.GOOGLE_CLIENT_ID;
-    if (direct && apple()) return goGoogle();
-    const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
-    try { await auth.signInWithPopup(p); return ''; }
-    catch (e) {
-      if (/popup-blocked|operation-not-supported/.test(e && e.code || '')) return direct ? goGoogle() : '瀏覽器擋住了登入視窗，請允許這個網站開啟彈出式視窗後再按一次。';
-      return signInWhy(e);
-    }
   }
   /* 登出時把這台裝置存著的紀錄清掉，別人用同一台才看不到；雲端的紀錄還在 */
   async function signOut() {

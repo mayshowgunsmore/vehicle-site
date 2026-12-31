@@ -141,12 +141,16 @@
     if (many && gx) $('home-exp').querySelector('p').insertAdjacentHTML('afterend', `<p>紀錄也已經有 ${money(recs.length)} 筆，匯出後可以把不需要的舊紀錄刪掉，網站打開會比較快。</p>`); // 兩個原因併成一張卡
     $('home-note').hidden = !many || gx;
     if (many && !gx) $('home-note').innerHTML = `<h3>紀錄已經有 ${money(recs.length)} 筆</h3><p>${Store.guest ? '訪客模式的紀錄只存在這台裝置，建議到設定頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快。' : '建議到設定頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快，也比較不會用完每天的免費額度。'}</p><a class="btn" href="#excel">去匯出 Excel</a>`;
-    const t = L.today(), list = (vid ? cars.filter(c => c.id === vid) : active()).flatMap(v => L.reminders(v, recs, t));
+    /* 選一輛車時，保養已經在頁首的「保養進度」板子上，這裡只列稅費、驗車、保險、排氣（v4.6）；選「全部」照舊全部列 */
+    const t = L.today(), one = carOf(vid), all = (one ? [one] : active()).flatMap(v => L.reminders(v, recs, t)), list = one ? all.filter(m => m.kind !== 'service') : all;
+    const except = one && all.some(m => m.kind === 'service' && m.state !== 'later') ? '除了保養，' : ''; // 板子上有快到或超過的，就不能只說「沒有要處理的事」
     const rank = { over: 0, now: 1, later: 2 }; list.sort((a, b) => rank[a.state] - rank[b.state] || (a.sort < b.sort ? -1 : 1));
     drawHome.list = list;
     const urgent = list.filter(m => m.state !== 'later'), show = allDue ? list : list.slice(0, Math.max(urgent.length, 5));
-    const none = !urgent.length && list.length ? '<p style="margin-bottom:12px">目前沒有要馬上處理的事，接下來是這些：</p>' : '';
+    const none = !urgent.length && list.length ? '<p style="margin-bottom:12px">' + except + '目前沒有要馬上處理的事，接下來是這些：</p>' : '';
     $('due').innerHTML = !cars.length ? '<div class="empty"><h3>這裡會列出快到期的事</h3><p>新增車輛並填出廠年月、發照日期後，網站會算出牌照稅、公路養管費、排氣定檢和驗車的時間。</p></div>'
+      : one && one.archived ? '<p class="mute">這輛車已停用，不再提醒。</p>'
+      : !list.length && all.length ? `<p class="mute">${except}目前沒有要提醒的事。</p>`
       : !list.length ? '<div class="empty"><h3>還沒有可以提醒的項目</h3><p>到「車輛」補上出廠年月、發照日期和保養週期，並記一次保養，就會開始計算。</p></div>'
         : none + `<ul class="list">${show.map((m, i) => `<li><button class="row" data-due="${i}"><strong>${esc(m.title)}</strong><span class="tag ${m.state}">${esc(m.text)}</span><span class="sub">${esc([vid ? '' : carOf(m.vid).name, m.sub].filter(Boolean).join('，'))}</span></button></li>`).join('')}</ul>` + (list.length > show.length ? `<button class="btn" data-do="all-due" style="margin-top:14px">再看 ${list.length - show.length} 項</button>` : '');
     const s = scope(), y = t.slice(0, 4), m = t.slice(0, 7);
@@ -331,7 +335,20 @@
     if (!form.type) form.type = 'fuel';
     if (form.isNew) recall();
     drawForm(); if (!$('rec').open) $('rec').showModal(); else $('rec-b').scrollTop = 0;
+    if (form.focus) form.was = snap();
     const hit = form.focus && $('rec-b').querySelector('.line.hit'); if (hit) hit.scrollIntoView({ block: 'nearest' });
+  }
+  /* 從保養進度打開的那筆，上面的「記一筆新的○○」：改過還沒儲存就先問一次再離開（v4.6） */
+  async function recAgain() {
+    const me = form, fo = me && me.focus, v = fo && carOf(fo.vid); if (!v || v.archived) return;
+    if (snap() !== me.was && !await ask('剛才改的還沒儲存', `現在記一筆新的「${fo.item}」，這筆剛才改的內容不會存下來。`, '不存，記新的', '繼續改')) return;
+    if (form === me) openRec({ type: 'service', items: [fo.item], vid: v.id });
+  }
+  /* 表單現在的內容，跟剛打開時的比就知道有沒有改過（從保養進度打開的都是保養維修，只比這一類會存的欄位）。
+     正在填的那一項也算；只按了「修改」或「新增一項」、什麼都沒填不算 */
+  function snap() {
+    const f = readForm(), d = f.draft, idle = d && d.at == null && !d.pick && d.amount === '' && !d.note.trim();
+    return JSON.stringify([f.type, f.vid, f.date, f.odo, f.amount, f.shop, f.note, idle ? f.lines : linesNow()]);
   }
   /* 帶入同一輛車、同一類上次的店家和油品 */
   function recall() {
@@ -763,7 +780,10 @@
       await saveMany([['vehicles', v.id, v], ...changed.map(r => ['records', r.id, { ...r, updated: now }])]);
       cars = (cars.some(c => c.id === v.id) ? cars.map(c => c.id === v.id ? v : c) : cars).sort(byOrd);
       carForm = null; $('car').close(); if (f.isNew) { vid = v.id; mem.set('vid', vid); draw(); }
-      if (form && $('rec').open && form.vid === v.id && Object.keys(map).length) { readForm(); retagForm(map); drawForm(); }
+      if (form && $('rec').open && form.vid === v.id && Object.keys(map).length) {
+        readForm(); const same = form.was && snap() === form.was; retagForm(map); drawForm();
+        if (same) form.was = snap(); // 改名已經存進這筆了，不算「還沒儲存」（v4.6）
+      }
       const what = [rens.length && '改名 ' + rens.length + ' 項', dels.length && '刪除 ' + dels.length + ' 項', linked && '接回 ' + linked + ' 項'].filter(Boolean).join('、');
       if (what) toast(`已儲存車輛：${v.name}（${what}${changed.length ? '，' + changed.length + ' 筆紀錄已更新' : ''}）`, '復原', async () => {
         try { await saveMany([['vehicles', old.id, old], ...before.map(r => ['records', r.id, r])]); toast('已復原：' + old.name); } catch (e) { toast(why(e)); }
@@ -778,6 +798,7 @@
     const f = form, own = k => Object.prototype.hasOwnProperty.call(map, k);
     if (f.lines) f.lines = f.lines.map(l => l.custom || l.item === L.LABOR || !own(l.item) ? l : map[l.item] == null ? { ...l, custom: true } : { ...l, item: map[l.item] });
     const d = f.draft; if (d && own(d.pick)) { if (map[d.pick] == null) { d.name = d.pick; d.pick = CUSTOM; } else d.pick = map[d.pick]; }
+    if (f.focus && own(f.focus.item)) f.focus = map[f.focus.item] == null ? null : { ...f.focus, item: map[f.focus.item] }; // 上面的提示和「記一筆新的」跟著換名稱，刪掉就不放（v4.6）
   }
   async function delCar() {
     const v = carOf(carForm.id), mine = recs.filter(r => r.vid === v.id);
@@ -854,7 +875,7 @@
     else if (d.line) lineDo(d.line, +d.i);
     else if (d.type) { readForm(); if (form.type === 'service' && d.type !== 'service' && form.auto) form.amount = ''; form.type = d.type; if (form.isNew) { form.shop = ''; form.items = null; form.item = null; } recall(); drawForm(); }
     else if (d.v != null) pick(b);
-    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); }, 'add-here': () => openRec({ vid: carPage }), again: () => { const fo = form && form.focus, v = fo && carOf(fo.vid); if (v && !v.archived) openRec({ type: 'service', items: [fo.item], vid: v.id }); }, odo: () => openOdo(vid), 'odo-here': () => openOdo(carPage), 'log-here': () => { vid = carPage; mem.set('vid', vid); location.hash = '#log'; } }[d.do] || (() => { }))();
+    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); }, 'add-here': () => openRec({ vid: carPage }), again: recAgain, odo: () => openOdo(vid), 'odo-here': () => openOdo(carPage), 'log-here': () => { vid = carPage; mem.set('vid', vid); location.hash = '#log'; } }[d.do] || (() => { }))();
   });
   function pick(b) {
     const box = b.parentElement, key = box.dataset.chips, inCar = $('car').contains(b);
