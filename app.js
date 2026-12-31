@@ -1084,7 +1084,7 @@
       const show = () => {
         const w = reg.waiting; if (!w || !sw.controller) return;
         const c = new MessageChannel(), open = () => { if (reg.waiting === w) $('upd').hidden = false; };
-        c.port1.onmessage = e => { if (reg.waiting === w) $('upd-ver').textContent = `版本 v${e.data.ver}・上架日期 ${ymd(e.data.date)}`; open(); };
+        c.port1.onmessage = e => { if (reg.waiting === w) $('upd-ver').textContent = `版本 v${e.data.ver}・上架日期 ${ymd(e.data.date)}${e.data.time ? ' ' + e.data.time : ''}`; open(); };
         w.postMessage('about', [c.port2]); setTimeout(open, 1000);
       };
       show();
