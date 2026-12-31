@@ -1030,7 +1030,7 @@
     if (mobile() && navigator.share) try { return await navigator.share({ title: document.title, url: SHARE }); } catch (e) { if (e && e.name === 'AbortError') return; } // 按取消就不用再做什麼
     toast(await copyText(SHARE) ? '已複製網址，可以貼給別人。' : '這個瀏覽器不能複製，請自己複製網址列的網址。');
   };
-  const meta = n => document.querySelector(`meta[name=${n}]`).content, ymd = d => d.split('-').map(Number).join('/');
+  const meta = n => document.querySelector(`meta[name=${n}]`).content, ymd = d => d.slice(0, 10).split('-').map(Number).join('/') + d.slice(10); // 後面的幾點幾分照寫（v5.0，台灣時間）
   $('ver').textContent = `版本 v${meta('version')}・更新日期 ${ymd(meta('released'))}`;
   function start() {
     route();
