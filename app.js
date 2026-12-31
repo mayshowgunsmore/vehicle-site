@@ -133,7 +133,7 @@
   function spentHtml(list, t) {
     const one = (n, what) => `<div><div class="big">${money(n)} <small>元</small></div><span class="mute">${what}</span></div>`;
     list = list.filter(r => !L.isOdo(r)); // 「里程」不算花費，也不算筆數（v3.7）
-    return `<div class="pair trio">${one(L.sum(list.filter(r => r.date.startsWith(t.slice(0, 7))), L.cost), '本月')}${one(L.sum(list.filter(r => r.date.startsWith(t.slice(0, 4))), L.cost), '今年')}${one(L.sum(list, L.cost), '全部 ' + money(list.length) + ' 筆')}</div>`;
+    return `<div class="fit"><div class="pair trio">${one(L.sum(list.filter(r => r.date.startsWith(t.slice(0, 7))), L.cost), '本月')}${one(L.sum(list.filter(r => r.date.startsWith(t.slice(0, 4))), L.cost), '今年')}${one(L.sum(list, L.cost), '全部 ' + money(list.length) + ' 筆')}</div></div>`;
   }
   function drawHome() {
     drawGuestExport();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="4.6">
+<meta name="version" content="4.7">
 <title>汽機車保養紀錄</title>
 <meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
@@ -117,7 +117,8 @@ button.row:hover{background:var(--panel)}
 .tag.over{background:var(--brake-bg);color:var(--brake)}.tag.now{background:var(--key-bg);color:var(--key)}
 .big{font:600 44px/1.05 var(--num)}.big small{font-size:18px;font-weight:600}
 .pair{display:flex;flex-wrap:wrap;gap:18px 40px;margin-bottom:22px}
-.pair.trio{display:grid;grid-template-columns:repeat(3,minmax(0,max-content));gap:12px clamp(16px,5vw,40px)}.trio .big{font-size:clamp(24px,7.5vw,44px)}.trio .big small{font-size:15px}
+/* 花費三格：字的大小看這一塊有多寬（cqi），不看整個螢幕，電腦版首頁右邊那欄比較窄，六位數才不會黏在一起；真的放不下就換行（v4.7） */
+.fit{container-type:inline-size}.pair.trio{gap:12px clamp(12px,4.5cqi,40px)}.trio .big{font-size:clamp(20px,7.6cqi,44px);white-space:nowrap}.trio .big small{font-size:15px}
 .empty{background:var(--panel);border-radius:10px;padding:26px 22px;display:grid;gap:10px;justify-items:start}
 #home-cards{display:grid;gap:14px;margin-bottom:26px}
 a.btn{text-decoration:none}
