@@ -937,17 +937,21 @@
 
   /* ---------- 登入畫面 ---------- */
   const OWNER = '紀錄存在網站擁有者的 Firebase 專案。每個人在網站上只看得到自己的車和紀錄，但擁有者可以在 Firebase 主控台看到所有人的資料。';
+  /* 在 LINE 裡打開（v4.8）：Google 不讓 LINE 內建的瀏覽器登入（會看到 403 disallowed_useragent），登入鈕換成「用瀏覽器打開」。
+     網址加 openExternalBrowser=1 是 LINE 官方的寫法，LINE 看到就改用手機預設的瀏覽器開；# 後面那一頁照帶過去。 */
+  const inLine = /\bLine\//i.test(navigator.userAgent);
   function gate(state, o = {}) {
     const on = state !== 'in';
     document.body.classList.toggle('locked', on); $('gate').hidden = !on;
     if (state === 'in') { inAs(o); return; }
     ready = { vehicles: false, records: false };
     const btn = (id, t, c = 'main') => `<button class="btn ${c}" id="${id}">${t}</button>`;
-    const GUEST = `<div class="guest"><h3>沒有帳號也可以先用</h3>${btn('g-guest', '先用訪客模式', '')}<p class="small">${GUEST_NOTE}</p></div>`;
+    const GUEST = `<div class="guest"><h3>沒有帳號也可以先用</h3>${inLine ? '<p id="g-line-guest">訪客也請先用瀏覽器打開再開始記。在 LINE 裡記的紀錄只留在 LINE 裡，之後用瀏覽器打開會看不到。</p>' : ''}${btn('g-guest', '先用訪客模式', '')}<p class="small">${GUEST_NOTE}</p></div>`;
     const box = {
       noconfig: `<h2>網站還沒設定好</h2><p>擁有者還沒填入 Firebase 設定，暫時不能登入。</p>${GUEST}`,
       loading: '<h2>載入中…</h2>',
-      out: `<h2>登入後開始記錄</h2><p>任何 Google 帳號都能用，紀錄只有自己看得到。</p>${btn('g-in', '用 Google 帳號登入')}<p class="small" id="g-msg" role="status">${esc(o.msg || '')}</p><p class="small mute">${OWNER}</p>${GUEST}`,
+      out: inLine ? `<h2>請用瀏覽器打開再登入</h2><p>你現在是在 LINE 裡打開這個網站，Google 不讓 LINE 裡的網頁登入。按下面的按鈕改用瀏覽器打開，就可以登入了。</p><a class="btn main" id="g-ext" href="${esc('?openExternalBrowser=1' + location.hash)}">用瀏覽器打開</a><p class="small">沒有跳出去的話，點 LINE 畫面上的選單圖示，選「使用預設瀏覽器開啟」。</p><p class="small mute">${OWNER}</p>${GUEST}`
+        : `<h2>登入後開始記錄</h2><p>任何 Google 帳號都能用，紀錄只有自己看得到。</p>${btn('g-in', '用 Google 帳號登入')}<p class="small" id="g-msg" role="status">${esc(o.msg || '')}</p><p class="small mute">${OWNER}</p>${GUEST}`,
       denied: `<h2>這個帳號已停用</h2><p>網站擁有者停用了下面這個帳號，不能讀取或修改紀錄。有問題請找網站擁有者。</p><p class="n" style="font-size:20px;font-weight:600;overflow-wrap:anywhere">${esc(o.email || '')}</p><div style="display:flex;gap:10px;flex-wrap:wrap">${btn('g-again', '重新整理')}${btn('g-out', '換一個帳號', '')}</div><p class="small mute">${OWNER}</p>${GUEST}`,
       error: `<h2>暫時不能使用</h2><p>${esc(o.msg || '')}</p>${btn('g-again', '重新整理')}${o.email ? btn('g-out', '登出', '') : ''}${GUEST}`
     }[state];
