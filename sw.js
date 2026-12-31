@@ -1,16 +1,17 @@
-/* 離線用：把網站檔案和 Firebase、Excel 元件存在手機上，沒網路也打得開。
-   網站自己的檔案先試網路（不用瀏覽器暫存，有新版就用新版），連不上才用存著的；外部元件網址帶版號，存著的就直接用。
-   第一次安裝馬上生效；之後的新版先等著，畫面按「更新」才換（app.js 送 'skip'）。
+/* 離線用：把網站檔案和 Firebase 元件存在手機上，沒網路也打得開。
+   網站自己的檔案先用存著的（Cache-First，秒開且保證同版一致，按「更新」或關掉重開換版才換）；
+   安裝時強制重新抓取網站檔案，避免吃到瀏覽器快取的舊檔。Excel 元件在第一次匯出或匯入時才抓下來存。
    Google 登入和 Firestore 的連線都不經過這裡（不攔、不存）。
    紀錄本身由 Firebase 存在手機上（訪客模式存在瀏覽器），不經過這裡。 */
-const VER = '5.1', DATE = '2026-12-31', TIME = '11:00'; // 版本號、上架日期和時間（台灣時間），要和 index.html 的 version、released 一樣，用 tools/release.py 改；日期和時間分開放，v4.9 的畫面只認得日期
+const VER = '5.2', DATE = '2026-12-31', TIME = '11:47'; // 版本號、上架日期和時間（台灣時間），要和 index.html 的 version、released 一樣，用 tools/release.py 改；日期和時間分開放，v4.9 的畫面只認得日期
 const NAME = 'vr-' + VER;
 const FB = 'https://www.gstatic.com/firebasejs/13.5.1/';
 const OWN = ['./', 'index.html', 'firebase-config.js', 'logic.js', 'excel.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 const LIBS = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'].map(f => FB + f);
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(NAME).then(c => c.addAll([...OWN, ...LIBS])).then(() => { if (!self.registration.active) return self.skipWaiting(); }));
+  const own = OWN.map(u => new Request(u, { cache: 'reload' }));
+  e.waitUntil(caches.open(NAME).then(c => c.addAll([...own, ...LIBS])).then(() => { if (!self.registration.active) return self.skipWaiting(); }));
 });
 self.addEventListener('message', e => {
   if (e.data === 'skip') self.skipWaiting();
@@ -21,11 +22,20 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
-  if (r.method !== 'GET') return;
+  if (r.method !== 'GET' || (u.origin === location.origin && u.pathname.endsWith('/sw.js'))) return;
   if (u.origin === location.origin) {
-    e.respondWith(fetch(r, { cache: 'no-cache' }).then(res => { if (res.ok) { const copy = res.clone(); caches.open(NAME).then(c => c.put(r, copy)); } return res; })
-      .catch(() => caches.match(r, { ignoreSearch: true }).then(m => m || caches.match('index.html'))));
+    e.respondWith(
+      caches.open(NAME).then(c => c.match(r, { ignoreSearch: true }).then(m => m || fetch(r).then(res => {
+        if (res.ok) { const copy = res.clone(); c.put(r, copy); }
+        return res;
+      }))).catch(() => r.mode === 'navigate' ? caches.open(NAME).then(c => c.match('index.html')) : Response.error())
+    );
   } else if (r.url.startsWith(FB) || u.host === 'cdn.jsdelivr.net' || u.host === 'fonts.googleapis.com' || u.host === 'fonts.gstatic.com') {
-    e.respondWith(caches.match(r).then(m => m || fetch(r).then(res => { if (res.ok || res.type === 'opaque') { const copy = res.clone(); caches.open(NAME).then(c => c.put(r, copy)); } return res; })));
+    e.respondWith(
+      caches.open(NAME).then(c => c.match(r).then(m => m || fetch(r).then(res => {
+        if (res.ok || res.type === 'opaque') { const copy = res.clone(); c.put(r, copy); }
+        return res;
+      })))
+    );
   }
 });

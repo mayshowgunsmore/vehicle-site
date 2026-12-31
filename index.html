@@ -2,34 +2,58 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="5.1">
-<meta name="released" content="2026-12-31 11:00">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="version" content="5.2">
+<meta name="released" content="2026-12-31 11:47">
 <title>汽機車保養紀錄</title>
+<meta name="description" content="記錄汽機車的加油、保養、保險和稅費，提醒下次保養和繳費。">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:title" content="汽機車保養紀錄">
+<meta property="og:description" content="記錄汽機車的加油、保養、保險和稅費，提醒下次保養和繳費。">
+<meta property="og:url" content="https://mayshowgunsmore.github.io/vehicle-site/">
+<meta property="og:image" content="https://mayshowgunsmore.github.io/vehicle-site/icon-512.png">
+<meta property="og:image:width" content="512">
+<meta property="og:image:height" content="512">
+<meta name="twitter:card" content="summary">
 <meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e9701c" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="保養紀錄">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap"></noscript>
 <style>
 :root{color-scheme:light dark;
-  --cone:light-dark(#ff7d26,#e9701c);--on-cone:#1b1d20;
-  --bg:light-dark(#ffffff,#1b1d20);--panel:light-dark(#f3f3f1,#272a2e);--ink:light-dark(#1b1d20,#f1f1ee);
-  --mute:light-dark(#5a5e64,#adb1b7);--line:light-dark(#d9dad7,#3b3f45);--road:#2a2d31;
-  --brake:light-dark(#b8141b,#ff8078);--brake-bg:light-dark(#fde6e4,#48211f);
-  --ok:light-dark(#0b7a43,#4fc483);--key:light-dark(#b34700,#ff9a52);--key-bg:light-dark(#ffe9d8,#46301f);
+  --cone:#ff7d26;--on-cone:#1b1d20;
+  --bg:#ffffff;--panel:#f3f3f1;--ink:#1b1d20;
+  --mute:#5a5e64;--line:#d9dad7;--road:#2a2d31;
+  --brake:#b8141b;--brake-bg:#fde6e4;
+  --ok:#0b7a43;--key:#b34700;--key-bg:#ffe9d8;
+  --accent:#d95b00;--bar:#e2631a;--line-chart:#d95b00;
   --num:"Barlow Semi Condensed","PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;
+  --cone:#e9701c;--bg:#1b1d20;--panel:#272a2e;--ink:#f1f1ee;
+  --mute:#adb1b7;--line:#3b3f45;--brake:#ff8078;--brake-bg:#48211f;
+  --ok:#4fc483;--key:#ff9a52;--key-bg:#46301f;
+  --accent:#ff8b3a;--bar:#f07f35;--line-chart:#f07f35}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --cone:#e9701c;--bg:#1b1d20;--panel:#272a2e;--ink:#f1f1ee;
+  --mute:#adb1b7;--line:#3b3f45;--brake:#ff8078;--brake-bg:#48211f;
+  --ok:#4fc483;--key:#ff9a52;--key-bg:#46301f;
+  --accent:#ff8b3a;--bar:#f07f35;--line-chart:#f07f35}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,p{margin:0}h2{font-size:22px;line-height:1.25}h3{font-size:17px;line-height:1.35}
-button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}button,a{touch-action:manipulation}
 :focus-visible{outline:3px solid var(--key);outline-offset:2px}[hidden]{display:none!important}
-.wrap{max-width:1120px;margin:auto;padding-inline:max(16px,4vw)}.n{font-family:var(--num);font-variant-numeric:tabular-nums}.mute{color:var(--mute)}.small{font-size:14px}
+.wrap{max-width:1120px;margin:auto;padding-left:max(16px,4vw,env(safe-area-inset-left));padding-right:max(16px,4vw,env(safe-area-inset-right))}.n{font-family:var(--num);font-variant-numeric:tabular-nums}.mute{color:var(--mute)}.small{font-size:14px}
 .btn{min-height:44px;padding:8px 18px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-weight:600}
 .btn.main{background:var(--cone);border-color:var(--cone);color:var(--on-cone)}.btn.dark{background:var(--road);border-color:var(--road);color:#fff}.btn.bad{color:var(--brake)}.btn:disabled{opacity:.5;cursor:default}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -39,7 +63,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
 
 <style>
 header{background:var(--cone);color:var(--on-cone)}
-header .wrap{padding-block:16px 18px}
+header .wrap{padding-block:calc(16px + env(safe-area-inset-top)) 18px}
 header h1{font-size:18px}#guest-tag{font-weight:600;margin-top:2px}
 #plates{display:flex;gap:12px;overflow-x:auto;padding:14px 7px 10px;margin-inline:-7px;scrollbar-width:thin}
 .plate{flex:none;display:grid;justify-items:center;gap:4px;border:0;background:none;padding:0;min-height:44px;color:inherit}
@@ -78,13 +102,13 @@ nav .wrap{display:flex;gap:4px}
 nav a{padding:12px 16px;min-height:48px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
 nav a[aria-current]{color:var(--ink);border-color:var(--cone)}
 #msg{padding-block:14px;background:var(--key-bg)}
-#upd{position:sticky;top:0;z-index:30;padding-block:10px;background:var(--road);color:#fff}#upd .wrap{display:flex;gap:12px;align-items:center;justify-content:space-between}#upd .btn{flex:none}#upd small{display:block;font-size:14px;color:#c3c6ca}#upd small:empty{display:none}
+#upd{position:sticky;top:0;z-index:30;padding-block:calc(10px + env(safe-area-inset-top)) 10px;background:var(--road);color:#fff}#upd .wrap{display:flex;gap:12px;align-items:center;justify-content:space-between}#upd .btn{flex:none}#upd small{display:block;font-size:14px;color:#c3c6ca}#upd small:empty{display:none}
 #gate{padding-block:36px 56px}#gate>div{max-width:560px;display:grid;gap:16px;justify-items:start}#gate .btn{min-height:50px;font-size:17px}#gate a.btn{display:grid;place-items:center}#gate .guest{border-top:1px solid var(--line);padding-top:18px;display:grid;gap:10px;justify-items:start;width:100%}
 body.locked nav,body.locked main,body.locked #plates,body.locked #dash,body.locked #msg{display:none!important}
 @media(max-width:699px){
-  nav{position:fixed;top:auto;bottom:0;left:0;right:0;border:0;border-top:1px solid var(--line)}
+  nav{position:fixed;top:auto;bottom:0;left:0;right:0;border:0;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
   nav .wrap{padding:0}nav a{flex:1;text-align:center;padding:13px 2px;font-size:15px;border-bottom:0;border-top:3px solid transparent}
-  body{padding-bottom:64px}#dash .btn{margin-left:0;flex:1 1 100%}.hplan{flex:1 1 100%;max-width:none}
+  body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}#dash .btn{margin-left:0;flex:1 1 100%}.hplan{flex:1 1 100%;max-width:none}
 }
 </style>
 <div id="upd" hidden role="status"><div class="wrap"><span>有新版，點這裡更新<small id="upd-ver"></small></span><button class="btn main" id="upd-go">更新</button></div></div>
@@ -130,11 +154,11 @@ a.btn{text-decoration:none}
 .filters>*{flex:1 1 140px}.filters>input{flex:2 1 260px}
 input,select,textarea{width:100%;min-height:46px;padding:9px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px}
 textarea{min-height:76px;resize:vertical}
-input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark(#d95b00,#ff8b3a);flex:none;margin:0}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--accent);flex:none;margin:0}
 .day{font-weight:700;padding:20px 6px 6px;display:flex;justify-content:space-between}
 </style>
 <main class="wrap">
-  <section id="v-home" hidden><div id="home-cards"><div id="home-exp" class="empty" hidden></div><div id="home-inst" class="empty" hidden><h3>裝到手機，打開更方便</h3><p>裝好後桌面會有「保養紀錄」圖示，打開就像 App，沒有網址列。</p><p id="hi-ios" hidden>iPhone、iPad：在 Safari 按下方的「分享」按鈕，選「加入主畫面」。</p><p id="hi-guest" hidden>你現在用訪客模式，瀏覽器和 App 的訪客資料是分開的。裝之前先到設定頁匯出一份，裝好再匯入。</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn main" id="hi-go" hidden>安裝到手機</button><button class="btn" id="hi-no">不用了</button></div></div><div id="home-note" class="empty" hidden></div></div><div class="cols">
+  <section id="v-home" hidden><div id="home-cards"><div id="home-exp" class="empty" hidden></div><div id="home-inst" class="empty" hidden><h3>裝到手機，打開更方便</h3><p>裝好後桌面會有「保養紀錄」圖示，打開就像 App，沒有網址列。</p><p id="hi-ios" hidden>iPhone、iPad：在 Safari 點下方（或在 Chrome 點右上角）的「分享」按鈕，選「加入主畫面」。</p><p id="hi-guest" hidden>你現在用訪客模式，瀏覽器和 App 的訪客資料是分開的。裝之前先到設定頁匯出一份，裝好再匯入。</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn main" id="hi-go" hidden>安裝到手機</button><button class="btn" id="hi-no">不用了</button></div></div><div id="home-note" class="empty" hidden></div></div><div class="cols">
     <div><div class="head"><h2>接下來要處理</h2></div><div id="due"></div></div>
     <div><h2 style="margin-bottom:12px">花費</h2><div id="spent"></div><div class="head"><h3>最近的紀錄</h3><a href="#log" style="color:var(--key)">看全部</a></div><div id="recent"></div></div>
   </div></section>
@@ -152,12 +176,12 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark
   <style>
   .bars{display:flex;align-items:end;gap:2px;height:200px;border-bottom:1.5px solid var(--mute)}
   .bars button{flex:1;height:100%;border:0;background:none;padding:0;display:flex;align-items:end;justify-content:center;position:relative}
-  .bars button i{display:block;width:min(70%,34px);background:light-dark(#e2631a,#f07f35);border-radius:4px 4px 0 0}
+  .bars button i{display:block;width:min(70%,34px);background:var(--bar);border-radius:4px 4px 0 0}
   .bars button:hover i,.bars button:focus-visible i{background:var(--ink)}
   .xs{display:flex;gap:2px}.xs span{flex:1;text-align:center;font:500 13px/1.8 var(--num);color:var(--mute);white-space:nowrap;overflow:visible}
   .read{min-height:28px;font-weight:600}
   .hb{display:grid;grid-template-columns:4em minmax(0,1fr) auto;gap:8px 12px;align-items:center}
-  .hb i{display:block;height:18px;border-radius:0 4px 4px 0;background:light-dark(#e2631a,#f07f35);min-width:2px}
+  .hb i{display:block;height:18px;border-radius:0 4px 4px 0;background:var(--bar);min-width:2px}
   .hb b{text-align:end;font-weight:600}
   #eco svg{display:block;width:100%;height:210px;overflow:visible}#eco text{font:500 13px var(--num);fill:var(--mute)}
   .stat{display:grid;gap:36px}table{border-collapse:collapse;width:100%}th,td{padding:7px 10px;text-align:end;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:start}.scroll{overflow-x:auto}
@@ -189,7 +213,7 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark
     <div><h2>匯入 Excel</h2><p class="mute" style="margin:6px 0 16px">讀取這個網站匯出的檔案。可以先在 Excel 的「全部紀錄」修改或加新列，新列的「編號」留空就好；保養維修每一項的名稱、金額和備註要改「保養維修明細」；每輛車的保養項目和週期改「保養項目」。只會新增和更新，不會刪除網站上的紀錄和保養項目。</p>
       <label>選擇檔案<input id="i-file" type="file" accept=".xlsx"></label><div id="i-out" style="margin-top:14px" role="status"></div></div>
     <div id="inst" hidden><h2>裝到手機</h2><p class="mute" style="margin:6px 0 16px">裝好後桌面會有「保養紀錄」圖示，打開就像 App，沒有網址列。用 Google 帳號登入的紀錄會同步；訪客資料可能不會帶過去，裝之前請先匯出 Excel，裝好再匯入。</p>
-      <button class="btn main" id="inst-go" hidden>安裝到手機</button><p class="small mute" id="inst-ios" hidden>iPhone、iPad：在 Safari 按下方的「分享」按鈕，選「加入主畫面」。</p></div>
+      <button class="btn main" id="inst-go" hidden>安裝到手機</button><p class="small mute" id="inst-ios" hidden>iPhone、iPad：在 Safari 點下方（或在 Chrome 點右上角）的「分享」按鈕，選「加入主畫面」。</p><p class="small mute" id="inst-and" hidden>Android：點瀏覽器右上角選單，選「加到主畫面」或「安裝應用程式」。</p></div>
   </div><p class="small mute" id="ver"></p></section>
 </main>
 
@@ -199,9 +223,9 @@ dialog::backdrop{background:rgb(15 16 18/.6)}
 #odo{width:min(480px,calc(100% - 24px))}
 dialog form{display:flex;flex-direction:column;max-height:min(100dvh,900px)}
 .top{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
-.body{overflow-y:auto;padding:18px 20px;display:grid;gap:16px}
+.body{overflow-y:auto;overscroll-behavior:contain;padding:18px 20px;display:grid;gap:16px}
 .foot{display:flex;gap:10px;padding:14px 20px;border-top:1px solid var(--line)}.foot .main{flex:1}
-@media(max-width:600px){dialog.sheet{width:100%;height:100dvh;margin:0;border-radius:0}dialog.sheet form{height:100dvh;max-height:none}}
+@media(max-width:600px){dialog.sheet{width:100%;height:100dvh;margin:0;border-radius:0}dialog.sheet form{height:100dvh;max-height:none}dialog.sheet .top{padding-top:calc(14px + env(safe-area-inset-top))}dialog.sheet .foot{padding-bottom:calc(14px + env(safe-area-inset-bottom))}}
 .g2{display:grid;gap:16px 12px;grid-template-columns:repeat(2,minmax(0,1fr))}
 label,.f{display:grid;gap:5px;align-content:start;font-weight:600}label>input,label>select,label>textarea{font-weight:400}
 label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:500}
@@ -230,7 +254,7 @@ label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:500
 body.dragging,body.dragging *{user-select:none;-webkit-user-select:none;cursor:grabbing!important}
 #car-b .plan.moved{animation:moved 1.2s ease-out}@keyframes moved{from{background:var(--key-bg)}to{background:transparent}}
 #ask-p{white-space:pre-line}
-#toast{width:max-content;position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:20;display:flex;gap:14px;align-items:center;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:9px;max-width:calc(100% - 32px)}
+#toast{width:max-content;position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;display:flex;gap:14px;align-items:center;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:9px;max-width:calc(100% - 32px)}
 #toast button{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;min-height:36px}
 .cars{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .cars>li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);background:var(--bg);transition:transform .15s}

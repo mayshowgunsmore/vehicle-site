@@ -10,7 +10,10 @@ window.Store = (() => {
   const mem = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } }, del(k) { try { localStorage.removeItem(k); } catch { } } };
   const MODE = 'vr-mode', GKEY = c => 'vr-guest:' + c;
   let guest = false;
-  let H = {}, auth = null, fs = null, user = null, offs = [], data = {}, ok = {}, persist = Promise.resolve(false), waiting = 0, run = 0, broken = false;
+  let H = {}, auth = null, fs = null, user = null, offs = [], data = {}, ok = {}, dirty = {}, persist = Promise.resolve(false), waiting = 0, run = 0, broken = false;
+  const dirtyCount = () => COLS.reduce((n, c) => n + (dirty[c] ? dirty[c].size : 0), 0);
+  const pendingCount = () => Math.max(waiting, dirtyCount());
+  const tell = () => H.pending && H.pending(pendingCount());
   const served = {}; // 每個類別第一次從伺服器拿到幾份（就是打開網站時讀了幾次），測試用
   /* 直接到 Google 登入（v4.5 iPhone、iPad 開始，v4.6 起所有裝置都用這個，不再開小視窗）：整頁到 Google，選好帳號直接回到這個網站，
      不經過 Firebase 的中間頁（<專案>.firebaseapp.com 那頁要靠瀏覽器暫存接續，iPhone 會擋住或清掉，畫面就停在 missing initial state）。
@@ -69,33 +72,50 @@ window.Store = (() => {
   async function begin(me) {
     say('loading'); broken = false;
     await persist;
+    if (me !== run) return;
     const email = (user.email || '').toLowerCase();
-    // 查自己有沒有被封鎖；沒網路查不到就先用這台裝置存著的（規則一樣會擋被封鎖的人寫入）
-    try {
-      const d = await fs.doc('blockedUsers/' + email).get();
-      if (me !== run) return;
-      if (d.exists) return say('denied');
-    } catch (e) {
-      if (me !== run) return;
-      if (e && e.code === 'permission-denied') return say('denied');
-    }
+    // 查封鎖名單：沒網路或逾 1.5 秒沒回應就先開本機快取，背景查到被封鎖再立刻鎖起來
+    const check = fs.doc('blockedUsers/' + email).get().then(d => {
+      if (me !== run) return false;
+      if (d.exists) { run++; stop(); say('denied'); return true; }
+      return false;
+    }, e => {
+      if (me !== run) return false;
+      if (e && e.code === 'permission-denied') { run++; stop(); say('denied'); return true; }
+      return false;
+    });
+    const blocked = navigator.onLine === false ? false
+      : await Promise.race([check, new Promise(r => setTimeout(() => r(false), 1500))]);
+    if (me !== run || blocked) return;
     say('in');
     for (const c of COLS) sync(c, me);
   }
 
   async function sync(c, me) {
-    data[c] = new Map(); ok[c] = false;
+    data[c] = new Map(); ok[c] = false; dirty[c] = new Set();
     let cached = null;
     try { cached = await col(c).get({ source: 'cache' }); } catch { }
     if (me !== run) return;
-    if (cached) cached.forEach(d => put(c, d));
+    if (cached) cached.forEach(d => {
+      put(c, d);
+      if (d.metadata && d.metadata.hasPendingWrites) dirty[c].add(d.id);
+    });
+    if (dirty[c].size) tell();
     // 這台裝置沒有存著東西（新裝置、清過資料）就從頭讀
     const since = cached && cached.size ? +mem.get(key(c)) || 0 : 0;
     if (cached && cached.size) emit(c, false);
     const q = col(c).where('updatedAt', '>=', firebase.firestore.Timestamp.fromMillis(since));
     offs.push(q.onSnapshot({ includeMetadataChanges: true }, s => {
       if (me !== run) return;
-      s.docChanges().forEach(ch => { if (ch.type !== 'removed') put(c, ch.doc); });
+      s.docChanges().forEach(ch => {
+        if (ch.type === 'removed') { dirty[c].delete(ch.doc.id); }
+        else {
+          put(c, ch.doc);
+          if (ch.doc.metadata && ch.doc.metadata.hasPendingWrites) dirty[c].add(ch.doc.id);
+          else dirty[c].delete(ch.doc.id);
+        }
+      });
+      tell();
       if (!s.metadata.fromCache) {
         let top = +mem.get(key(c)) || 0;
         s.docs.forEach(d => { if (!d.metadata.hasPendingWrites) top = Math.max(top, msOf(d.get('updatedAt'))); });
@@ -103,7 +123,7 @@ window.Store = (() => {
         mem.set(key(c), String(top)); ok[c] = true;
       }
       emit(c, !s.metadata.fromCache);
-    }, e => { broken = true; if (H.error) H.error(e, 'sync'); }));
+    }, e => { if (me !== run) return; broken = true; if (H.error) H.error(e, 'sync'); }));
   }
 
   /* 手動同步（v4.9）：平常有變動會自動同步，這是給想馬上確認、或手機睡很久連線卡住時按的。
@@ -120,12 +140,25 @@ window.Store = (() => {
       await relink();
       await fs.waitForPendingWrites();
       for (const c of COLS) {
-        const since = data[c].size ? +mem.get(key(c)) || 0 : 0;
+        const saved = +mem.get(key(c)) || 0;
+        const since = data[c].size || ok[c] ? saved : 0;
         const s = await col(c).where('updatedAt', '>=', firebase.firestore.Timestamp.fromMillis(since)).get({ source: 'server' });
         if (me !== run) return;
-        s.docs.forEach(d => put(c, d)); emit(c, true);
+        let top = saved;
+        s.docs.forEach(d => {
+          put(c, d);
+          if (!d.metadata || !d.metadata.hasPendingWrites) {
+            top = Math.max(top, msOf(d.get('updatedAt')));
+            if (dirty[c]) dirty[c].delete(d.id);
+          }
+        });
+        if (top > saved) mem.set(key(c), String(top));
+        ok[c] = true;
+        tell();
+        emit(c, true);
       }
     })();
+    work.catch(() => { });
     return Promise.race([work, new Promise((_, no) => setTimeout(() => no({ code: 'timeout' }), 15000))]);
   }
 
@@ -166,13 +199,12 @@ window.Store = (() => {
   function guestSig() { const t = COLS.map(c => localStorage.getItem(GKEY(c)) || '').join('|'); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return t.length + '.' + h; }
   function clearGuest() { for (const c of COLS) mem.del(GKEY(c)); if (guest) for (const c of COLS) gload(c); }
 
-  function stop() { offs.forEach(f => f()); offs = []; data = {}; ok = {}; }
+  function stop() { offs.forEach(f => f()); offs = []; data = {}; ok = {}; dirty = {}; }
 
   /* 存檔：畫面先改，再等伺服器最多 1.5 秒。被拒絕就丟出錯誤；沒網路或比較慢就先算存好，連上網路後自動上傳。 */
   const stamp = () => firebase.firestore.FieldValue.serverTimestamp();
   const body = o => o ? { ...o, updatedAt: stamp() } : { deleted: true, updatedAt: stamp() };
   function local(c, id, o) { if (!data[c]) return; if (o) data[c].set(id, { ...o, id }); else data[c].delete(id); emit(c, ok[c]); }
-  const tell = () => H.pending && H.pending(waiting);
   function settle(p, n) {
     waiting += n; tell();
     const done = p.finally(() => { waiting -= n; tell(); });
@@ -224,5 +256,5 @@ window.Store = (() => {
   }
 
   return { start, write, writeMany, syncNow, signIn, signOut, download, enterGuest, leaveGuest, guestList, guestSig, clearGuest,
-    get guest() { return guest; }, get email() { return user && user.email; }, get pending() { return waiting; }, served };
+    get guest() { return guest; }, get email() { return user && user.email; }, get pending() { return pendingCount(); }, served };
 })();

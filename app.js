@@ -8,7 +8,7 @@
   const VIEWS = ['home', 'log', 'stats', 'cars', 'excel'];
 
   let ready = { vehicles: false, records: false }, cars = [], recs = [];
-  let vid = mem.get('vid') || '', view = 'home', shown = 60, allDue = false;
+  let vid = mem.get('vid') || '', view = 'home', shown = 60, allDue = false, drawnDay = L.today(), wantAdd = false;
   let form = null, carForm = null; // 正在填的表單
   let carPage = '', carSort = null, carMark = null; // 車輛頁正在看的那一輛（#cars/<編號>）、車輛清單的拖拉
 
@@ -214,8 +214,8 @@
     let lo = Math.min(...p.map(x => x.value)), hi = Math.max(...p.map(x => x.value)); const padd = Math.max((hi - lo) * .15, hi * .03); lo = Math.max(0, lo - padd); hi += padd;
     const t0 = p[0].date, span = Math.max(1, L.diffDays(t0, p[p.length - 1].date)), X_ = x => l + L.diffDays(t0, x.date) / span * (W - l - r), Y = n => top + (hi - n) / (hi - lo) * (H - top - b);
     svg.innerHTML = [0, .5, 1].map(k => { const n = lo + (hi - lo) * k; return `<line x1="${l}" x2="${W - r}" y1="${Y(n)}" y2="${Y(n)}" stroke="var(--line)"/><text x="${l - 6}" y="${Y(n) + 4}" text-anchor="end">${dec(n)}</text>`; }).join('')
-      + `<path d="M${p.map(x => X_(x).toFixed(1) + ' ' + Y(x.value).toFixed(1)).join('L')}" fill="none" stroke="light-dark(#d95b00,#f07f35)" stroke-width="2"/>`
-      + (p.length < 40 ? p.map(x => `<circle cx="${X_(x)}" cy="${Y(x.value)}" r="4" fill="light-dark(#d95b00,#f07f35)" stroke="var(--bg)" stroke-width="2"/>`).join('') : '')
+      + `<path d="M${p.map(x => X_(x).toFixed(1) + ' ' + Y(x.value).toFixed(1)).join('L')}" fill="none" stroke="var(--line-chart)" stroke-width="2"/>`
+      + (p.length < 40 ? p.map(x => `<circle cx="${X_(x)}" cy="${Y(x.value)}" r="4" fill="var(--line-chart)" stroke="var(--bg)" stroke-width="2"/>`).join('') : '')
       + `<text x="${l}" y="${H - 6}">${t0.replace(/-/g, '/')}</text><text x="${W - r}" y="${H - 6}" text-anchor="end">${p[p.length - 1].date.replace(/-/g, '/')}</text><circle id="eco-dot" r="6" fill="var(--ink)" stroke="var(--bg)" stroke-width="2" visibility="hidden"/>`;
     svg.onpointermove = svg.onpointerdown = ev => {
       const px = ev.clientX - svg.getBoundingClientRect().left, x = p.reduce((a, c) => Math.abs(X_(c) - px) < Math.abs(X_(a) - px) ? c : a), d = $('eco-dot');
@@ -315,10 +315,19 @@
     drawTop();
     for (const v of VIEWS) $('v-' + v).hidden = v !== view || !loaded();
     document.querySelectorAll('nav a').forEach(a => a.hash === '#' + view ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-    if (loaded()) DRAW[view]();
+    if (loaded()) {
+      drawnDay = L.today(); DRAW[view]();
+      if (wantAdd) {
+        wantAdd = false;
+        history.replaceState(null, '', location.pathname + location.search + '#home');
+        if (!$('rec').open && !$('car').open) (active().length ? openRec({}) : openCar());
+      }
+    }
   }
   function route() {
-    const [h, id = ''] = location.hash.slice(1).split('/'); view = VIEWS.includes(h) ? h : 'home';
+    const [h, id = ''] = location.hash.slice(1).split('/');
+    if (h === 'add') { view = 'home'; wantAdd = true; }
+    else view = VIEWS.includes(h) ? h : 'home';
     try { carPage = view === 'cars' ? decodeURIComponent(id) : ''; } catch (e) { carPage = ''; }
     if (carSort) carSort.stop();
     shown = 60; draw();
@@ -821,7 +830,16 @@
     $('x-go').disabled = true; m.textContent = '製作檔案中…';
     try {
       const buf = await X.build(await excelLib(), cars, recs, { from, to, vid: $('x-car').value, today: t });
-      Store.download(`汽機車保養紀錄_${t.replace(/-/g, '')}.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const name = `汽機車保養紀錄_${t.replace(/-/g, '')}.xlsx`, type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      let shared = false;
+      if (mobile() && navigator.share && navigator.canShare && typeof File === 'function') {
+        const file = new File([buf], name, { type });
+        if (navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: name }); shared = true; }
+          catch (e) { if (e && e.name === 'AbortError') { m.textContent = '已取消。'; $('x-go').disabled = false; return; } }
+        }
+      }
+      if (!shared) Store.download(name, new Blob([buf], { type }));
       m.textContent = '已匯出。';
       if (Store.guest) { mem.set(GX.last, t); mem.del(GX.later); }
     } catch (e) { m.textContent = e.message || '檔案沒有做成功，請再按一次。'; }
@@ -940,6 +958,14 @@
   /* 在 LINE 裡打開（v4.8）：Google 不讓 LINE 內建的瀏覽器登入（會看到 403 disallowed_useragent），登入鈕換成「用瀏覽器打開」。
      網址加 openExternalBrowser=1 是 LINE 官方的寫法，LINE 看到就改用手機預設的瀏覽器開；# 後面那一頁照帶過去。 */
   const inLine = /\bLine\//i.test(navigator.userAgent);
+  if (!inLine && location.search) {
+    const sp = new URLSearchParams(location.search);
+    if (sp.has('openExternalBrowser')) {
+      sp.delete('openExternalBrowser');
+      const q = sp.toString();
+      history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash);
+    }
+  }
   function gate(state, o = {}) {
     const on = state !== 'in';
     document.body.classList.toggle('locked', on); $('gate').hidden = !on;
@@ -969,7 +995,7 @@
     document.body.classList.toggle('guest', g); $('guest-tag').hidden = !g;
     $('who-l').textContent = g ? '目前是：' : '目前登入：';
     $('who').textContent = g ? '訪客（沒有登入）' : o.email || '';
-    $('sync').textContent = g ? '訪客模式下資料無法同步，只存在這台裝置的這個瀏覽器。' : '全部紀錄都已經存進雲端。';
+    $('sync').textContent = g ? '訪客模式下資料無法同步，只存在這台裝置的這個瀏覽器。' : Store.pending ? `有 ${Store.pending} 筆還沒上傳，連上網路後會自動上傳。` : '全部紀錄都已經存進雲端。';
     $('acct-note').textContent = g ? '清除瀏覽器資料、用無痕模式、換瀏覽器，或太久沒打開這個網站（iPhone 大約 7 天），紀錄可能會不見，請定期匯出 Excel。加到主畫面再打開比較不會被清掉。之後改用 Google 帳號登入，可以把這些紀錄搬進帳號。' : ACCT_NOTE;
     $('out').textContent = g ? '改用 Google 帳號登入' : '登出';
     $('g-clear').hidden = !g; $('sync-go').hidden = g; guestButtons(); installUI();
@@ -1055,19 +1081,23 @@
   /* ---------- 裝到手機（PWA）、有新版提示（v2.3） ---------- */
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  let installer = null;
+  let installer = null, installed = false;
   /* 首頁小卡（v3.4）：手機和平板用瀏覽器打開、還沒裝成 App 才顯示；按「不用了」這台裝置就不再出現，設定頁的「裝到手機」照舊 */
   const mobile = () => /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || isIos();
   const INST_NO = 'vr-inst-no';
   const installUI = () => {
-    const app = standalone();
-    $('inst-go').hidden = app || !installer; $('inst-ios').hidden = app || !!installer || !isIos();
-    $('inst').hidden = $('inst-go').hidden && $('inst-ios').hidden;
-    $('hi-go').hidden = $('inst-go').hidden; $('hi-ios').hidden = $('inst-ios').hidden; $('hi-guest').hidden = !Store.guest;
-    $('home-inst').hidden = $('inst').hidden || !mobile() || !!mem.get(INST_NO);
+    const app = standalone() || installed;
+    $('inst-go').hidden = app || !installer;
+    $('inst-ios').hidden = app || !!installer || !isIos();
+    $('inst-and').hidden = app || !!installer || isIos() || !mobile();
+    $('inst').hidden = $('inst-go').hidden && $('inst-ios').hidden && $('inst-and').hidden;
+    $('hi-go').hidden = $('inst-go').hidden;
+    $('hi-ios').hidden = $('inst-ios').hidden;
+    $('hi-guest').hidden = !Store.guest;
+    $('home-inst').hidden = ($('inst-go').hidden && $('inst-ios').hidden) || !mobile() || !!mem.get(INST_NO);
   };
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; installUI(); });
-  addEventListener('appinstalled', () => { installer = null; installUI(); toast('已經裝到手機，之後可以從桌面的「保養紀錄」打開。'); });
+  addEventListener('appinstalled', () => { installed = true; installer = null; installUI(); toast('已經裝到手機，之後可以從桌面的「保養紀錄」打開。'); });
   $('inst-go').onclick = $('hi-go').onclick = async () => {
     if (!installer) return;
     const e = installer; installer = null; e.prompt();
@@ -1076,6 +1106,7 @@
   };
   $('hi-no').onclick = () => { mem.set(INST_NO, '1'); installUI(); toast('之後想裝，可以到設定頁的「裝到手機」。'); };
   installUI();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && loaded() && L.today() !== drawnDay) draw(); });
   /* 新版的 sw.js 裝好後先等著，畫面上方顯示「有新版，點這裡更新」；按了才換新版並重新整理，免得打到一半被刷掉 */
   if ('serviceWorker' in navigator && !window.SW_OFF && window.isSecureContext) {
     const sw = navigator.serviceWorker; let asked = false;
