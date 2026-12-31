@@ -3,7 +3,8 @@
    第一次安裝馬上生效；之後的新版先等著，畫面按「更新」才換（app.js 送 'skip'）。
    Google 登入和 Firestore 的連線都不經過這裡（不攔、不存）。
    紀錄本身由 Firebase 存在手機上（訪客模式存在瀏覽器），不經過這裡。 */
-const NAME = 'vr-4.8';
+const VER = '4.9', DATE = '2026-12-31'; // 版本號和上架日期，要和 index.html 的 version、released 一樣（tests/logic.test.js 會對）
+const NAME = 'vr-' + VER;
 const FB = 'https://www.gstatic.com/firebasejs/13.5.1/';
 const OWN = ['./', 'index.html', 'firebase-config.js', 'logic.js', 'excel.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 const LIBS = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'].map(f => FB + f);
@@ -11,7 +12,10 @@ const LIBS = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-fir
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(NAME).then(c => c.addAll([...OWN, ...LIBS])).then(() => { if (!self.registration.active) return self.skipWaiting(); }));
 });
-self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });
+self.addEventListener('message', e => {
+  if (e.data === 'skip') self.skipWaiting();
+  if (e.data === 'about' && e.ports[0]) e.ports[0].postMessage({ ver: VER, date: DATE }); // 畫面問等著的新版是第幾版（v4.9）
+});
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('vr-') && k !== NAME).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });

@@ -972,7 +972,7 @@
     $('sync').textContent = g ? '訪客模式下資料無法同步，只存在這台裝置的這個瀏覽器。' : '全部紀錄都已經存進雲端。';
     $('acct-note').textContent = g ? '清除瀏覽器資料、用無痕模式、換瀏覽器，或太久沒打開這個網站（iPhone 大約 7 天），紀錄可能會不見，請定期匯出 Excel。加到主畫面再打開比較不會被清掉。之後改用 Google 帳號登入，可以把這些紀錄搬進帳號。' : ACCT_NOTE;
     $('out').textContent = g ? '改用 Google 帳號登入' : '登出';
-    $('g-clear').hidden = !g; guestButtons(); installUI();
+    $('g-clear').hidden = !g; $('sync-go').hidden = g; guestButtons(); installUI();
   }
   const guestCount = () => { const l = Store.guestList(); return { cars: l.filter(x => x[0] === 'vehicles').length, recs: l.filter(x => x[0] === 'records').length, list: l }; };
   const guestButtons = () => { $('g-move').hidden = Store.guest || !Store.email || !Store.guestList().length; };
@@ -1005,6 +1005,33 @@
     if (Store.pending && !await ask('還有紀錄沒上傳', `有 ${Store.pending} 筆還沒存進雲端，現在登出會不見。建議連上網路，等上傳完再登出。`, '還是要登出')) return;
     Store.signOut();
   };
+  /* 設定頁最上面的兩個按鈕和最下面的版本（v4.9） */
+  const READ_WHY = { 'permission-denied': '這個帳號不能讀取紀錄，可能已經被停用，請找網站擁有者。', 'resource-exhausted': '今天的免費額度用完了，台灣時間下午 4 點（夏季下午 3 點）以後會恢復。' };
+  $('sync-go').onclick = async () => {
+    const b = $('sync-go'), t0 = b.textContent; let t;
+    b.disabled = true; b.textContent = '同步中…';
+    try { await Store.syncNow(); t = new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) + ' 同步好了，這台和雲端的紀錄一樣。'; }
+    catch (e) {
+      const c = e && e.code, n = Store.pending, off = c === 'offline', far = off || c === 'timeout' || c === 'unavailable';
+      if (!far) console.error(c || e);
+      t = READ_WHY[c] || (far ? `${off ? '現在沒有網路' : '連不到雲端'}，這次沒有同步到${n ? `，還有 ${n} 筆沒上傳` : ''}。已經記的都還在，連上網路後會自動同步。` : '同步沒有成功，請重新整理頁面再試一次。');
+    }
+    $('sync').textContent = t; b.disabled = false; b.textContent = t0;
+  };
+  /* 分享網址：手機、平板跳出系統的分享選單，電腦直接複製。帶 openExternalBrowser=1，在 LINE 裡點開會直接用手機的瀏覽器打開 */
+  const SHARE = location.origin + location.pathname.replace(/index\.html$/, '') + '?openExternalBrowser=1';
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (e) { }
+    const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(a); a.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) { }
+    a.remove(); return ok;
+  }
+  $('share').onclick = async () => {
+    if (mobile() && navigator.share) try { return await navigator.share({ title: document.title, url: SHARE }); } catch (e) { if (e && e.name === 'AbortError') return; } // 按取消就不用再做什麼
+    toast(await copyText(SHARE) ? '已複製網址，可以貼給別人。' : '這個瀏覽器不能複製，請自己複製網址列的網址。');
+  };
+  const meta = n => document.querySelector(`meta[name=${n}]`).content, ymd = d => d.split('-').map(Number).join('/');
+  $('ver').textContent = `版本 v${meta('version')}・更新日期 ${ymd(meta('released'))}`;
   function start() {
     route();
     let slow = null;
@@ -1020,7 +1047,7 @@
       pending(n) { $('sync').textContent = n ? `有 ${n} 筆還沒上傳，連上網路後會自動上傳。` : '全部紀錄都已經存進雲端。'; },
       error(e, when) {
         console.error(e && e.code);
-        if (when === 'sync') banner(e && e.code === 'permission-denied' ? '這個帳號不能讀取紀錄，可能已經被停用，請找網站擁有者。' : e && e.code === 'resource-exhausted' ? '今天的免費額度用完了，台灣時間下午 4 點（夏季下午 3 點）以後會恢復。' : '和紀錄資料的連線中斷了，請重新整理頁面。');
+        if (when === 'sync') banner(READ_WHY[e && e.code] || '和紀錄資料的連線中斷了，請重新整理頁面。');
         else toast('有紀錄沒有存進雲端：' + why(e) + ' 重新整理可以看到雲端上的樣子。');
       }
     });
@@ -1053,7 +1080,13 @@
   if ('serviceWorker' in navigator && !window.SW_OFF && window.isSecureContext) {
     const sw = navigator.serviceWorker; let asked = false;
     sw.register('sw.js').then(reg => {
-      const show = () => { if (reg.waiting && sw.controller) $('upd').hidden = false; };
+      /* 先問等著的新版是第幾版、哪天上架（v4.9），一起顯示；1 秒沒回就先只寫「有新版」 */
+      const show = () => {
+        const w = reg.waiting; if (!w || !sw.controller) return;
+        const c = new MessageChannel(), open = () => { if (reg.waiting === w) $('upd').hidden = false; };
+        c.port1.onmessage = e => { if (reg.waiting === w) $('upd-ver').textContent = `版本 v${e.data.ver}・上架日期 ${ymd(e.data.date)}`; open(); };
+        w.postMessage('about', [c.port2]); setTimeout(open, 1000);
+      };
       show();
       reg.addEventListener('updatefound', () => { const w = reg.installing; if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') show(); }); });
       const check = () => reg.update().catch(() => { });

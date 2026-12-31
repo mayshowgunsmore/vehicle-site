@@ -10,7 +10,7 @@ window.Store = (() => {
   const mem = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { } }, del(k) { try { localStorage.removeItem(k); } catch { } } };
   const MODE = 'vr-mode', GKEY = c => 'vr-guest:' + c;
   let guest = false;
-  let H = {}, auth = null, fs = null, user = null, offs = [], data = {}, ok = {}, persist = Promise.resolve(false), waiting = 0, run = 0;
+  let H = {}, auth = null, fs = null, user = null, offs = [], data = {}, ok = {}, persist = Promise.resolve(false), waiting = 0, run = 0, broken = false;
   const served = {}; // 每個類別第一次從伺服器拿到幾份（就是打開網站時讀了幾次），測試用
   /* 直接到 Google 登入（v4.5 iPhone、iPad 開始，v4.6 起所有裝置都用這個，不再開小視窗）：整頁到 Google，選好帳號直接回到這個網站，
      不經過 Firebase 的中間頁（<專案>.firebaseapp.com 那頁要靠瀏覽器暫存接續，iPhone 會擋住或清掉，畫面就停在 missing initial state）。
@@ -67,7 +67,7 @@ window.Store = (() => {
   }
 
   async function begin(me) {
-    say('loading');
+    say('loading'); broken = false;
     await persist;
     const email = (user.email || '').toLowerCase();
     // 查自己有沒有被封鎖；沒網路查不到就先用這台裝置存著的（規則一樣會擋被封鎖的人寫入）
@@ -103,7 +103,30 @@ window.Store = (() => {
         mem.set(key(c), String(top)); ok[c] = true;
       }
       emit(c, !s.metadata.fromCache);
-    }, e => H.error && H.error(e, 'sync')));
+    }, e => { broken = true; if (H.error) H.error(e, 'sync'); }));
+  }
+
+  /* 手動同步（v4.9）：平常有變動會自動同步，這是給想馬上確認、或手機睡很久連線卡住時按的。
+     關掉連線再打開（卡住的會重連、沒上傳的再送一次）→ 等沒上傳的都送完 → 直接向伺服器要上次之後有改的。
+     全部做完才算好；沒網路、15 秒沒做完、被拒絕就丟出錯誤，已經記的不受影響。
+     「關掉再打開」要一次做完才能做下一次：連續打開兩次，Firebase 會同時開兩條寫入的連線，整個壞掉（INTERNAL ASSERTION FAILED）。 */
+  let link = Promise.resolve();
+  const relink = () => link = link.catch(() => { }).then(async () => { try { await fs.disableNetwork(); } finally { await fs.enableNetwork(); } });
+  function syncNow() {
+    if (guest || !user) return Promise.reject({ code: 'unauthenticated' });
+    if (navigator.onLine === false) return Promise.reject({ code: 'offline' });
+    if (broken) { location.reload(); return new Promise(() => { }); } // 自動同步已經被雲端中斷，重新整理才會再接上
+    const me = run, work = (async () => {
+      await relink();
+      await fs.waitForPendingWrites();
+      for (const c of COLS) {
+        const since = data[c].size ? +mem.get(key(c)) || 0 : 0;
+        const s = await col(c).where('updatedAt', '>=', firebase.firestore.Timestamp.fromMillis(since)).get({ source: 'server' });
+        if (me !== run) return;
+        s.docs.forEach(d => put(c, d)); emit(c, true);
+      }
+    })();
+    return Promise.race([work, new Promise((_, no) => setTimeout(() => no({ code: 'timeout' }), 15000))]);
   }
 
   function put(c, d) {
@@ -200,6 +223,6 @@ window.Store = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  return { start, write, writeMany, signIn, signOut, download, enterGuest, leaveGuest, guestList, guestSig, clearGuest,
+  return { start, write, writeMany, syncNow, signIn, signOut, download, enterGuest, leaveGuest, guestList, guestSig, clearGuest,
     get guest() { return guest; }, get email() { return user && user.email; }, get pending() { return waiting; }, served };
 })();

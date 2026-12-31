@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="version" content="4.8">
+<meta name="version" content="4.9">
+<meta name="released" content="2026-12-31">
 <title>汽機車保養紀錄</title>
 <meta name="theme-color" content="#ff7d26" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1d20" media="(prefers-color-scheme: dark)">
@@ -77,7 +78,7 @@ nav .wrap{display:flex;gap:4px}
 nav a{padding:12px 16px;min-height:48px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
 nav a[aria-current]{color:var(--ink);border-color:var(--cone)}
 #msg{padding-block:14px;background:var(--key-bg)}
-#upd{position:sticky;top:0;z-index:30;padding-block:10px;background:var(--road);color:#fff}#upd .wrap{display:flex;gap:12px;align-items:center;justify-content:space-between}#upd .btn{flex:none}
+#upd{position:sticky;top:0;z-index:30;padding-block:10px;background:var(--road);color:#fff}#upd .wrap{display:flex;gap:12px;align-items:center;justify-content:space-between}#upd .btn{flex:none}#upd small{display:block;font-size:14px;color:#c3c6ca}#upd small:empty{display:none}
 #gate{padding-block:36px 56px}#gate>div{max-width:560px;display:grid;gap:16px;justify-items:start}#gate .btn{min-height:50px;font-size:17px}#gate a.btn{display:grid;place-items:center}#gate .guest{border-top:1px solid var(--line);padding-top:18px;display:grid;gap:10px;justify-items:start;width:100%}
 body.locked nav,body.locked main,body.locked #plates,body.locked #dash,body.locked #msg{display:none!important}
 @media(max-width:699px){
@@ -86,7 +87,7 @@ body.locked nav,body.locked main,body.locked #plates,body.locked #dash,body.lock
   body{padding-bottom:64px}#dash .btn{margin-left:0;flex:1 1 100%}.hplan{flex:1 1 100%;max-width:none}
 }
 </style>
-<div id="upd" hidden role="status"><div class="wrap"><span>有新版，點這裡更新</span><button class="btn main" id="upd-go">更新</button></div></div>
+<div id="upd" hidden role="status"><div class="wrap"><span>有新版，點這裡更新<small id="upd-ver"></small></span><button class="btn main" id="upd-go">更新</button></div></div>
 <header>
   <div class="wrap">
     <h1>汽機車保養紀錄</h1>
@@ -122,6 +123,8 @@ button.row:hover{background:var(--panel)}
 .empty{background:var(--panel);border-radius:10px;padding:26px 22px;display:grid;gap:10px;justify-items:start}
 #home-cards{display:grid;gap:14px;margin-bottom:26px}
 a.btn{text-decoration:none}
+.acct{grid-column:1/-1}.acct>p{max-width:42em}.acct #acct-note{margin:16px 0}.btns{display:flex;gap:10px;flex-wrap:wrap}#sync+.btns{margin-top:12px}#sync-go{min-width:7em}
+#ver{margin-top:34px;padding-top:14px;border-top:1px solid var(--line)}
 #home-cards:not(:has(>:not([hidden]))){display:none}
 .filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
 .filters>*{flex:1 1 140px}.filters>input{flex:2 1 260px}
@@ -172,6 +175,10 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark
   </section>
 
   <section id="v-excel" hidden><div class="cols" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))">
+    <div class="acct"><h2>帳號</h2><p style="margin:6px 0 4px"><span id="who-l">目前登入：</span><b id="who" style="overflow-wrap:anywhere"></b></p><p class="small mute" id="sync" role="status">全部紀錄都已經存進雲端。</p>
+      <div class="btns"><button class="btn" id="sync-go">手動同步</button><button class="btn" id="share">分享網址</button></div>
+      <p class="small mute" id="acct-note">紀錄存在網站擁有者的 Firebase 專案。你在網站上只看得到自己的車和紀錄，但擁有者可以在 Firebase 主控台看到所有人的資料。登出時會把這台裝置上存著的紀錄清掉，雲端上的紀錄還在。</p>
+      <div class="btns"><button class="btn" id="out">登出</button><button class="btn" id="g-move" hidden>把這台裝置的訪客紀錄搬進帳號</button><button class="btn" id="g-clear" hidden>清除這台裝置的訪客資料</button></div></div>
     <div><h2>匯出 Excel</h2><p class="mute" style="margin:6px 0 16px">一個檔案，內含總覽、車輛、保養項目、全部紀錄、各類明細、保養維修明細和年度統計。建議每隔幾個月匯出一份當備份。</p>
       <div style="display:grid;gap:14px">
         <label>車輛<select id="x-car"></select></label>
@@ -181,12 +188,9 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:light-dark
       </div></div>
     <div><h2>匯入 Excel</h2><p class="mute" style="margin:6px 0 16px">讀取這個網站匯出的檔案。可以先在 Excel 的「全部紀錄」修改或加新列，新列的「編號」留空就好；保養維修每一項的名稱、金額和備註要改「保養維修明細」；每輛車的保養項目和週期改「保養項目」。只會新增和更新，不會刪除網站上的紀錄和保養項目。</p>
       <label>選擇檔案<input id="i-file" type="file" accept=".xlsx"></label><div id="i-out" style="margin-top:14px" role="status"></div></div>
-    <div><h2>帳號</h2><p style="margin:6px 0 4px"><span id="who-l">目前登入：</span><b id="who" style="overflow-wrap:anywhere"></b></p><p class="small mute" id="sync" role="status">全部紀錄都已經存進雲端。</p>
-      <p class="small mute" id="acct-note" style="margin:10px 0 16px">紀錄存在網站擁有者的 Firebase 專案。你在網站上只看得到自己的車和紀錄，但擁有者可以在 Firebase 主控台看到所有人的資料。登出時會把這台裝置上存著的紀錄清掉，雲端上的紀錄還在。</p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="out">登出</button><button class="btn" id="g-move" hidden>把這台裝置的訪客紀錄搬進帳號</button><button class="btn" id="g-clear" hidden>清除這台裝置的訪客資料</button></div></div>
     <div id="inst" hidden><h2>裝到手機</h2><p class="mute" style="margin:6px 0 16px">裝好後桌面會有「保養紀錄」圖示，打開就像 App，沒有網址列。用 Google 帳號登入的紀錄會同步；訪客資料可能不會帶過去，裝之前請先匯出 Excel，裝好再匯入。</p>
       <button class="btn main" id="inst-go" hidden>安裝到手機</button><p class="small mute" id="inst-ios" hidden>iPhone、iPad：在 Safari 按下方的「分享」按鈕，選「加入主畫面」。</p></div>
-  </div></section>
+  </div><p class="small mute" id="ver"></p></section>
 </main>
 
 <style>
