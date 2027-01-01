@@ -4,7 +4,7 @@
    安裝時強制重新抓取網站檔案，避免吃到瀏覽器快取的舊檔。Excel 元件在第一次匯出或匯入時才抓下來存。
    Google 登入和 Firestore 的連線都不經過這裡（不攔、不存）。
    紀錄本身由 Firebase 存在手機上（訪客模式存在瀏覽器），不經過這裡。 */
-const VER = '5.5', DATE = '2027-01-01', TIME = '11:23'; // 版本號、上架日期和時間（台灣時間），要和 index.html 的 version、released 一樣，用 tools/release.py 改；日期和時間分開放，v4.9 的畫面只認得日期
+const VER = '5.6', DATE = '2027-01-01', TIME = '16:27'; // 版本號、上架日期和時間（台灣時間），要和 index.html 的 version、released 一樣，用 tools/release.py 改；日期和時間分開放，v4.9 的畫面只認得日期
 const NAME = 'vr-' + VER;
 const FB = 'https://www.gstatic.com/firebasejs/13.5.1/';
 const OWN = ['./', 'index.html', 'firebase-config.js', 'logic.js', 'excel.js', 'store.js', 'app.js', 'drag-sort.js', 'drag-sort.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];

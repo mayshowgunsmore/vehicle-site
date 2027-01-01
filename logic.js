@@ -125,6 +125,40 @@
     return o - ref > ODO_JUMP ? { jump: o - ref } : {};
   }
 
+  /* ---------- 折扣（v5.6）：整筆一個折扣，amount 存實付，統計照舊用 amount ----------
+     gross＝原價、disc＝'off' 扣金額或 'rate' 打折、dval＝扣幾元或幾折（存成 1～99，85＝85 折）、dnote＝折扣備註；沒折扣就不存這幾欄 */
+  const DISC = ['fuel', 'service', 'insurance', 'other']; // 稅規費是固定金額、里程沒有金額，不放折扣
+  const DISC_KIND = { off: '扣金額', rate: '打折' };
+  const DNOTE_MAX = 100;
+  /* 照平常說法填幾折：9＝9 折、8.5＝85 折、85＝85 折；回傳付原價的百分比（1～99），看不懂回傳 null */
+  const rateOf = x => {
+    const n = num(typeof x === 'string' ? x.trim().replace(/折$/, '') : x);
+    if (n == null || n <= 0) return null;
+    const p = Math.round((n < 10 ? n * 10 : n) * 100) / 100;
+    return p >= 1 && p < 100 ? p : null;
+  };
+  const rateName = p => (p % 10 === 0 ? p / 10 : p) + ' 折';
+  /* 算實付：{ pay, off } 或 { error } */
+  function discApply(gross, kind, val) {
+    const g = num(gross);
+    if (g == null || g < 0) return { error: '有折扣要先填金額（原價）。' };
+    if (kind === 'rate') {
+      const p = rateOf(val); if (p == null) return { error: '打折請填幾折，例如 9（9 折）或 85（85 折），可以填 1 到 99。' };
+      const pay = Math.round(g * p / 100); return { pay, off: g - pay, rate: p };
+    }
+    if (kind === 'off') {
+      const v = num(val); if (v == null || v < 0) return { error: '扣金額請填 0 以上的數字。' };
+      if (v > g) return { error: `扣的金額比原價 ${g.toLocaleString()} 元還多，請再確認。` };
+      return { pay: Math.round((g - v) * 100) / 100, off: v };
+    }
+    return { error: '請選扣金額或打折。' };
+  }
+  const hasDisc = r => !!r && DISC_KIND[r.disc] != null && num(r.gross) != null;
+  /* 這筆折了多少元（沒折扣回傳 null） */
+  const discOf = r => hasDisc(r) && num(r.amount) != null ? Math.round((+r.gross - +r.amount) * 100) / 100 : null;
+  /* 折扣寫成字：「扣 200 元」「9 折」 */
+  const discText = r => !hasDisc(r) ? '' : r.disc === 'rate' ? rateName(+r.dval) : '扣 ' + (+r.dval).toLocaleString() + ' 元';
+
   /* 保養明細：一筆保養有很多項 lines=[{item, amount, note, custom}]。
      custom 是自訂項目，工資和自訂項目都不追蹤更換週期。items 只留項目名稱，給列表和搜尋用。 */
   const LABOR = '工資';
@@ -313,6 +347,6 @@
   /* 最近 n 個月（含本月），舊到新 */
   const lastMonths = (t, n) => Array.from({ length: n }, (_, i) => addMonths(monthStart(t), i - n + 1).slice(0, 7));
 
-  const api = { TYPES, POWER, KIND, TAXES, INS, OTHERS, GRADES, isDate, today, addDays, addMonths, diffDays, isEv, isHeavy, unit, fuelName, plateStyle, presetPlans, plansOf, listOf, withList, relink, ITEM_MAX, CAR_MAX, REC_WARN, serviceItems, LABOR, cleanLine, linesOf, fixLines, retag, itemsOf, lineSum, laborOf, num, byDate, cost, sum, odoNow, odoCheck, SPEND, ODO_JUMP, isOdo, odoInfo, odoSameDay, odoUpdate, economy, perKm, planStatus, reminders, lastMonths };
+  const api = { DISC, DISC_KIND, DNOTE_MAX, rateOf, rateName, discApply, hasDisc, discOf, discText, TYPES, POWER, KIND, TAXES, INS, OTHERS, GRADES, isDate, today, addDays, addMonths, diffDays, isEv, isHeavy, unit, fuelName, plateStyle, presetPlans, plansOf, listOf, withList, relink, ITEM_MAX, CAR_MAX, REC_WARN, serviceItems, LABOR, cleanLine, linesOf, fixLines, retag, itemsOf, lineSum, laborOf, num, byDate, cost, sum, odoNow, odoCheck, SPEND, ODO_JUMP, isOdo, odoInfo, odoSameDay, odoUpdate, economy, perKm, planStatus, reminders, lastMonths };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
 })(this);

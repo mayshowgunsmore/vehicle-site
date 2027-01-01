@@ -13,18 +13,21 @@
     shop: ['店家', 18, r => r.shop || ''], qty: ['公升或度', 10, r => L.num(r.qty), 'dec'], price: ['每單位價格', 11, r => r.qty > 0 && r.amount > 0 ? Math.round(r.amount / r.qty * 100) / 100 : null, 'dec'],
     grade: ['油品或充電方式', 15, r => r.grade || ''], full: ['加滿', 7, r => r.type === 'fuel' ? yes(r.full) : ''], gap: ['中間有漏記', 11, r => r.type === 'fuel' ? yes(r.gap) : ''],
     labor: ['工資', 9, L.laborOf, 'int'],
+    /* v5.6 折扣：「金額」是實付；全部紀錄存原價、折扣方式、折扣（扣幾元或幾折）、折扣備註，分頁給人看的是折了幾元 */
+    gross: ['原價', 10, r => L.hasDisc(r) ? L.num(r.gross) : null, 'int'], disc: ['折扣方式', 10, r => L.hasDisc(r) ? L.DISC_KIND[r.disc] : ''],
+    dval: ['折扣', 8, r => L.hasDisc(r) ? L.num(r.dval) : null, 'num'], doff: ['折扣（元）', 11, L.discOf, 'int'], dnote: ['折扣備註', 20, r => L.hasDisc(r) ? r.dnote || '' : ''],
     company: ['保險公司', 14, r => r.company || ''], start: ['保險起日', 12, r => D(r.start), 'date'], end: ['保險迄日', 12, r => D(r.end), 'date'],
     year: ['稅規費年度', 10, r => r.type === 'tax' ? L.num(r.year) : null, 'year'], paid: ['已繳', 7, r => r.type === 'tax' ? yes(r.paid !== false) : ''],
     note: ['備註', 26, r => r.note || ''], id: ['編號', 18, r => r.id], vid: ['車輛編號', 18, r => r.vid],
     eco: ['油耗', 10, (r, v, x) => x.eco[r.id] ?? null, 'dec'], ecoUnit: ['油耗單位', 10, (r, v, x) => x.eco[r.id] ? (L.isEv(v) ? 'km/度' : 'km/L') : '']
   };
-  const ALL = ['date', 'car', 'type', 'item', 'amount', 'counted', 'odo', 'shop', 'qty', 'grade', 'full', 'gap', 'labor', 'company', 'start', 'end', 'year', 'paid', 'note', 'id', 'vid'];
+  const ALL = ['date', 'car', 'type', 'item', 'amount', 'gross', 'disc', 'dval', 'dnote', 'counted', 'odo', 'shop', 'qty', 'grade', 'full', 'gap', 'labor', 'company', 'start', 'end', 'year', 'paid', 'note', 'id', 'vid'];
   const SHEETS = [
-    ['加油', ['fuel'], ['date', 'car', 'odo', 'qty', 'price', 'amount', 'grade', 'full', 'eco', 'ecoUnit', 'shop', 'note']],
-    ['保養維修', ['service'], ['date', 'car', 'item', 'odo', 'amount', 'labor', 'shop', 'note']],
-    ['保險', ['insurance'], ['car', 'company', 'item', 'start', 'end', 'amount', 'date', 'note']],
+    ['加油', ['fuel'], ['date', 'car', 'odo', 'qty', 'price', 'amount', 'gross', 'doff', 'dnote', 'grade', 'full', 'eco', 'ecoUnit', 'shop', 'note']],
+    ['保養維修', ['service'], ['date', 'car', 'item', 'odo', 'amount', 'gross', 'doff', 'dnote', 'labor', 'shop', 'note']],
+    ['保險', ['insurance'], ['car', 'company', 'item', 'start', 'end', 'amount', 'gross', 'doff', 'dnote', 'date', 'note']],
     ['稅規費', ['tax'], ['year', 'car', 'item', 'amount', 'paid', 'date', 'note']],
-    ['其他', ['other'], ['date', 'car', 'item', 'amount', 'odo', 'shop', 'note']],
+    ['其他', ['other'], ['date', 'car', 'item', 'amount', 'gross', 'doff', 'dnote', 'odo', 'shop', 'note']],
     ['里程', ['odo'], ['date', 'car', 'odo', 'note']] // v3.7 直接更新的目前里程
   ];
   /* 保養維修明細：一項一列，匯入時用「紀錄編號」接回那一筆保養 */
@@ -41,7 +44,7 @@
   ];
   /* 保養項目：一輛車一項一列（v3.3 起車輛的保養週期只在這張，「車輛」不再有「保養週期」欄），照車輛設定的順序 */
   const ITEM = [['車輛', 14, (v, p) => v.name], ['順序', 7, (v, p, i) => i + 1, 'int'], ['項目', 20, (v, p) => p.item], ['每幾公里', 11, (v, p) => p.km, 'int'], ['每幾個月', 11, (v, p) => p.months, 'int'], ['追蹤', 7, (v, p) => yes(p.on)], ['車輛編號', 18, v => v.id]];
-  const FMT = { date: 'yyyy-mm-dd', int: '#,##0', dec: '#,##0.00', year: '0' };
+  const FMT = { date: 'yyyy-mm-dd', int: '#,##0', dec: '#,##0.00', year: '0', num: 'General' };
   const colName = n => { let s = ''; while (n) { s = String.fromCharCode(65 + (n - 1) % 26) + s; n = Math.floor((n - 1) / 26); } return s; };
 
   function dress(ws, n) {
@@ -148,11 +151,11 @@
   const badNum = (rows, g, cols) => cols.find(h => rows.has(h) && g(h) !== '' && number(g(h)) == null);
   // 檔案裡沒有這欄時，網站上已有的那筆保留原本的內容，不清掉
   const CF = { 車牌: ['plate'], 排氣量: ['cc'], 出廠年月: ['made'], 發照日期: ['reg'], 指定檢驗日: ['insp'], 起始里程: ['odo0'], 狀態: ['archived'], 關閉的提醒: ['mute'], 開始使用日: ['createdOn'] };
-  const RF = { 金額: ['amount'], 里程: ['odo'], 店家: ['shop'], 備註: ['note'], 公升或度: ['qty'], 油品或充電方式: ['grade'], 加滿: ['full'], 中間有漏記: ['gap'], 保險公司: ['company'], 保險起日: ['start'], 保險迄日: ['end'], 稅規費年度: ['year'], 已繳: ['paid'], 項目: ['items', 'item'] };
+  const RF = { 金額: ['amount'], 里程: ['odo'], 店家: ['shop'], 備註: ['note'], 公升或度: ['qty'], 油品或充電方式: ['grade'], 加滿: ['full'], 中間有漏記: ['gap'], 保險公司: ['company'], 保險起日: ['start'], 保險迄日: ['end'], 稅規費年度: ['year'], 已繳: ['paid'], 項目: ['items', 'item'], 原價: ['gross'], 折扣方式: ['disc'], 折扣: ['dval'], 折扣備註: ['dnote'] };
   const keep = (rows, map, it, was) => { if (was) for (const h in map) if (!rows.has(h)) for (const f of map[h]) { if (f in was) it[f] = was[f]; else delete it[f]; } };
   // 欄位的中文名稱（確認畫面列出改了哪些）
   const FL = { name: '名稱', plate: '車牌', kind: '車種', power: '動力', cc: '排氣量', made: '出廠年月', reg: '發照日期', insp: '指定檢驗日', odo0: '起始里程', archived: '狀態', mute: '關閉的提醒', list: '保養項目', createdOn: '開始使用日',
-    vid: '車輛', type: '類別', date: '日期', amount: '金額', odo: '里程', shop: '店家', note: '備註', qty: '公升或度', grade: '油品或充電方式', full: '加滿', gap: '中間有漏記', lines: '保養維修項目', items: '項目', company: '保險公司', start: '保險起日', end: '保險迄日', item: '項目', year: '稅規費年度', paid: '已繳' };
+    vid: '車輛', type: '類別', date: '日期', amount: '金額', odo: '里程', shop: '店家', note: '備註', qty: '公升或度', grade: '油品或充電方式', full: '加滿', gap: '中間有漏記', lines: '保養維修項目', items: '項目', company: '保險公司', start: '保險起日', end: '保險迄日', item: '項目', year: '稅規費年度', paid: '已繳', gross: '原價', disc: '折扣方式', dval: '折扣', dnote: '折扣備註' };
   // 同一筆的判斷：同車、同天、同類別、同金額、同里程、同項目
   const what = r => r.type === 'service' ? L.itemsOf(r.lines || []).join('、') : r.type === 'insurance' ? (r.items || []).join('、') : r.type === 'fuel' ? String(r.qty ?? '') : r.item || '';
   const fp = r => [r.vid, r.date, r.type, r.amount ?? '', r.odo ?? '', what(r)].join('|');
@@ -231,7 +234,7 @@
       if (!v) { why('找不到車輛「' + g('車輛') + '」'); continue; }
       if (!type) { why('類別「' + g('類別') + '」不是網站的選項'); continue; }
       if (!d) { why('日期看不懂，請用 2026-01-31 這種格式'); continue; }
-      const nb = badNum(rr, g, ['金額', '里程', '公升或度', '工資', '稅規費年度', '稅費年度']); if (nb) { why(`「${nb}」看不懂（${g(nb)}），請只寫數字`); continue; }
+      const nb = badNum(rr, g, ['金額', '里程', '公升或度', '工資', '稅規費年度', '稅費年度', '原價']); if (nb) { why(`「${nb}」看不懂（${g(nb)}），請只寫數字`); continue; }
       const own = okId(g('編號')) && !seen.has(g('編號')), id = own ? g('編號') : newId('r') + n, was = records.find(z => z.id === id);
       seen.add(id);
       const r = { id, vid: v.id, type, date: d, amount: number(g('金額')), odo: number(g('里程')), shop: g('店家'), note: g('備註') };
@@ -253,6 +256,18 @@
       else keep(rr, Object.fromEntries(Object.entries(RF).filter(([h]) => !['工資', '項目'].includes(h))), r, was && was.type === type ? was : null);
       if (type === 'insurance' && (!(r.items || []).length || !r.end)) { why('保險缺險種或迄日'); continue; }
       if (type === 'odo') { if (r.odo == null) { why('「里程」類別要填里程'); continue; } r.amount = null; r.shop = ''; } // v3.7
+      /* v5.6 折扣：有折扣方式就照原價和折扣重算實付（在 Excel 改折扣也會跟著算）；檔案有這欄但空白就是沒折扣；舊檔沒有這欄照網站原本的 */
+      if (rr.has('折扣方式')) {
+        const dk = keyOf(L.DISC_KIND, g('折扣方式'));
+        if (!g('折扣方式') || !L.DISC.includes(type)) { if (g('折扣方式') && !L.DISC.includes(type)) { why(L.TYPES[type] + '不能有折扣，請把折扣那幾欄清空'); continue; } Object.assign(r, { gross: null, disc: null, dval: null, dnote: null }); }
+        else {
+          if (!dk) { why(`「折扣方式」請寫扣金額或打折（現在是 ${g('折扣方式')}）`); continue; }
+          const gross = number(g('原價')) ?? r.amount, dn = L.discApply(gross, dk, String(g('折扣')).replace(/[,\s]|元/g, ''));
+          if (g('折扣') === '') { why('有寫折扣方式，請填「折扣」（扣幾元或幾折）'); continue; }
+          if (dn.error) { why(dn.error); continue; }
+          Object.assign(r, { gross, amount: dn.pay, disc: dk, dval: dn.rate ?? dn.off, dnote: g('折扣備註').slice(0, L.DNOTE_MAX) });
+        }
+      }
       // 沒有編號的列（在 Excel 新加的）：網站上或這個檔案裡已經有一樣的就不再新增
       if (!own) { const k = fp(r); if (records.some(z => fp(z) === k) || recs.some(z => fp(z) === k)) { dup++; continue; } }
       else if (!was) ghost.recs.push(r);

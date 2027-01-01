@@ -102,7 +102,7 @@
   }
   /* 列表：標題是類別，小字是里程、店家、備註；三個都沒填才寫內容，免得分不出是哪一筆 */
   const recRow = (r, withDate, one) => {
-    const v = carOf(r.vid), info = [L.num(r.odo) != null ? money(+r.odo) + ' 公里' : '', r.shop || r.company, r.note].filter(Boolean);
+    const v = carOf(r.vid), info = [L.num(r.odo) != null ? money(+r.odo) + ' 公里' : '', r.shop || r.company, L.discOf(r) != null ? '折扣 ' + money(L.discOf(r)) + ' 元' + (r.dnote ? '（' + r.dnote + '）' : '') : '', r.note].filter(Boolean);
     const sub = [withDate ? r.date : '', !vid && !one && v ? v.name : '', ...(info.length ? info : [title(r)])].filter(Boolean);
     return `<li><button class="row" data-rec="${esc(r.id)}"><strong>${r.type === 'fuel' && v ? L.fuelName(v) : L.TYPES[r.type]}</strong><span class="r n">${r.type === 'tax' && r.paid === false ? '未繳 ' : ''}${L.num(r.amount) == null ? '' : money(+r.amount) + ' 元'}</span><span class="sub">${esc(sub.join('，'))}</span></button></li>`;
   };
@@ -165,7 +165,7 @@
     const html = '<option value="">全部年份</option>' + ys.map(y => `<option>${esc(y)}</option>`).join('');
     if ($('f-year').dataset.h !== html) { $('f-year').innerHTML = html; $('f-year').dataset.h = html; $('f-year').value = ys.includes(cur) ? cur : ''; }
     const q = $('q').value.trim().toLowerCase(), ty = $('f-type').value, y = $('f-year').value;
-    const list = scope().filter(r => (!ty || r.type === ty) && (!y || r.date.startsWith(y)) && (!q || [title(r), r.shop, r.note, r.company, ...(r.lines || []).map(l => l.item + ' ' + l.note), L.TYPES[r.type]].join(' ').toLowerCase().includes(q))).sort(L.byDate).reverse();
+    const list = scope().filter(r => (!ty || r.type === ty) && (!y || r.date.startsWith(y)) && (!q || [title(r), r.shop, r.note, r.dnote, r.company, ...(r.lines || []).map(l => l.item + ' ' + l.note), L.TYPES[r.type]].join(' ').toLowerCase().includes(q))).sort(L.byDate).reverse();
     $('log-sum').textContent = list.length ? `共 ${list.length} 筆，花費 ${money(L.sum(list, L.cost))} 元` : '';
     if (!list.length) { $('log-list').innerHTML = `<div class="empty"><h3>${scope().length ? '找不到符合的紀錄' : '還沒有紀錄'}</h3><p>${scope().length ? '換個關鍵字，或把類別、年份改回全部。' : '按「記一筆」，從下一次加油開始記。'}</p></div>`; return; }
     let day = '', out = '';
@@ -342,6 +342,7 @@
     form = { date: L.today(), full: true, gap: false, paid: true, ...r, isNew: !r.id };
     if (!form.vid) form.vid = vid || (carOf(mem.get('lastCar')) && !carOf(mem.get('lastCar')).archived ? mem.get('lastCar') : active()[0].id);
     if (!form.type) form.type = 'fuel';
+    if (L.hasDisc(form)) { form.amount = form.gross; form.dopen = true; } // v5.6 有折扣的舊紀錄：金額欄放原價、折扣欄打開
     if (form.isNew) recall();
     drawForm(); if (!$('rec').open) $('rec').showModal(); else $('rec-b').scrollTop = 0;
     if (form.focus) form.was = snap();
@@ -357,7 +358,7 @@
      正在填的那一項也算；只按了「修改」或「新增一項」、什麼都沒填不算 */
   function snap() {
     const f = readForm(), d = f.draft, idle = d && d.at == null && !d.pick && d.amount === '' && !d.note.trim();
-    return JSON.stringify([f.type, f.vid, f.date, f.odo, f.amount, f.shop, f.note, idle ? f.lines : linesNow()]);
+    return JSON.stringify([f.type, f.vid, f.date, f.odo, f.amount, f.shop, f.note, idle ? f.lines : linesNow(), f.dopen ? [f.disc, f.dval, f.dnote] : null]);
   }
   /* 帶入同一輛車、同一類上次的店家和油品 */
   function recall() {
@@ -464,20 +465,34 @@
     return `<div class="f">保養維修項目<ol class="list items">${f.lines.map(row).join('')}${d && d.at == null ? editor() : ''}</ol>${d ? '' : '<button type="button" class="btn" data-line="add">＋ 新增一項</button>'}</div>`;
   }
 
+  /* ---------- 折扣（v5.6）：整筆一個，扣金額或打折二選一，下面即時算實付 ---------- */
+  function discBox(f) {
+    const k = f.disc === 'rate' ? 'rate' : 'off';
+    return `<div class="f disc" data-disc><div class="disc-h"><span>折扣</span><button type="button" class="link small" data-do="disc-none">不用折扣</button></div>${chips('disc', Object.entries(L.DISC_KIND), k)}
+      <div class="g2">${inp('r-dval', k === 'rate' ? '幾折' : '扣多少（元）', f.dval, NUM)}${inp('r-dnote', '折扣備註', f.dnote, `maxlength="${L.DNOTE_MAX}" autocomplete="off"`)}</div>
+      <p class="hint" id="disc-hint" aria-live="polite"></p></div>`;
+  }
+  /* 現在填的折扣算出來的結果：null＝沒開折扣或還沒填折扣；{ pay, off, rate } 或 { error } */
+  function discNow(f) {
+    if (!f.dopen || !L.DISC.includes(f.type) || String(f.dval ?? '').trim() === '') return null;
+    return L.discApply(f.amount, f.disc === 'rate' ? 'rate' : 'off', f.dval);
+  }
   function drawForm() {
     if (form.type === 'service') { initLines(); total(); }
     const f = form, v = carOf(f.vid), shops = [...new Set(recs.filter(r => r.type === f.type).map(r => r.shop).filter(Boolean))].slice(0, 30);
     const odo = f.type === 'insurance' || f.type === 'tax' ? '' : inp('r-odo', '里程（公里）', f.odo, NUM, `<span class="hint" id="odo-hint"></span>`);
-    const amount = inp('r-amount', '金額（元）', f.amount, NUM, '<span class="hint" id="amt-hint"></span>');
+    const dOn = f.dopen && L.DISC.includes(f.type);
+    const amount = inp('r-amount', dOn ? '原價（元）' : '金額（元）', f.amount, NUM, '<span class="hint" id="amt-hint"></span>');
+    const disc = !L.DISC.includes(f.type) ? '' : !dOn ? '<button type="button" class="link small disc-add" data-do="disc-open">＋ 折扣</button>' : discBox(f);
     const shop = n => `<label>${n}<input id="r-shop" list="shops" value="${esc(f.shop)}" autocomplete="off"><datalist id="shops">${shops.map(s => `<option value="${esc(s)}">`).join('')}</datalist></label>`;
     const monthly = f.type === 'fuel' && f.grade === '電池月租';
     const body = {
-      fuel: () => `<div class="f">${L.isEv(v) ? '充電方式' : '油品'}${chips('grade', L.GRADES[L.isEv(v) ? 'ev' : 'fuel'], f.grade)}</div><div class="g2">${amount}${monthly ? '' : inp('r-qty', L.isEv(v) ? '充電量（度）' : '公升數', f.qty, NUM)}</div>${odo}
+      fuel: () => `<div class="f">${L.isEv(v) ? '充電方式' : '油品'}${chips('grade', L.GRADES[L.isEv(v) ? 'ev' : 'fuel'], f.grade)}</div><div class="g2">${amount}${monthly ? '' : inp('r-qty', L.isEv(v) ? '充電量（度）' : '公升數', f.qty, NUM)}</div>${disc}${odo}
         ${monthly ? '' : `<div><label class="c"><input type="checkbox" id="r-full" ${f.full ? 'checked' : ''}>${L.isEv(v) ? '這次充滿' : '這次加滿'}</label><label class="c"><input type="checkbox" id="r-gap" ${f.gap ? 'checked' : ''}>上一次忘了記，油耗從這次重新算</label></div>`}${shop(L.isEv(v) ? '充電站' : '加油站')}`,
-      service: () => `${lineBox(f, v)}<div>${inp('r-amount', '總金額（元）', f.amount, NUM)}<p class="hint" id="sum-hint" style="margin-top:5px"></p></div>${odo}${shop('店家')}`,
-      insurance: () => `<div class="f">險種（可複選）${chips('items', [...new Set([...L.INS, ...(f.items || [])])], f.items, true)}</div>${inp('r-company', '保險公司', f.company)}<div class="g2">${inp('r-start', '保險起日', f.start, 'type="date"')}${inp('r-end', '保險迄日', f.end, 'type="date"')}</div>${amount}`,
+      service: () => `${lineBox(f, v)}<div>${inp('r-amount', dOn ? '原價合計（元）' : '總金額（元）', f.amount, NUM)}<p class="hint" id="sum-hint" style="margin-top:5px"></p></div>${disc}${odo}${shop('店家')}`,
+      insurance: () => `<div class="f">險種（可複選）${chips('items', [...new Set([...L.INS, ...(f.items || [])])], f.items, true)}</div>${inp('r-company', '保險公司', f.company)}<div class="g2">${inp('r-start', '保險起日', f.start, 'type="date"')}${inp('r-end', '保險迄日', f.end, 'type="date"')}</div>${amount}${disc}`,
       tax: () => `<div class="f">項目${chips('item', Object.entries(L.TAXES), f.item)}</div><div class="g2">${inp('r-year', '年度（西元）', f.year, 'type="number" inputmode="numeric" min="1990" max="2100"')}${amount}</div><label class="c"><input type="checkbox" id="r-paid" ${f.paid !== false ? 'checked' : ''}>已經繳了</label>`,
-      other: () => `<div class="f">項目${chips('item', L.OTHERS, f.item)}</div>${amount}${odo}${shop('地點或店家')}`
+      other: () => `<div class="f">項目${chips('item', L.OTHERS, f.item)}</div>${amount}${disc}${odo}${shop('地點或店家')}`
     }[f.type]();
     $('rec-t').textContent = f.isNew ? '記一筆' : '修改紀錄';
     $('rec-del').hidden = f.isNew;
@@ -491,7 +506,7 @@
   }
   function readForm() {
     if (!form) return null;
-    for (const k of ['vid', 'date', 'odo', 'amount', 'qty', 'shop', 'company', 'start', 'end', 'year', 'note']) { const e = $('r-' + k); if (e && $('rec-b').contains(e)) form[k] = e.value; }
+    for (const k of ['vid', 'date', 'odo', 'amount', 'qty', 'shop', 'company', 'start', 'end', 'year', 'note', 'dval', 'dnote']) { const e = $('r-' + k); if (e && $('rec-b').contains(e)) form[k] = e.value; }
     for (const k of ['full', 'gap', 'paid']) { const e = $('r-' + k); if (e) form[k] = e.checked; }
     if (form.draft && $('l-item')) { form.draft.pick = $('l-item').value; for (const k of ['name', 'km', 'months']) if ($('l-' + k)) form.draft[k] = $('l-' + k).value; form.draft.amount = $('l-amount').value; form.draft.note = $('l-note').value; }
     return form;
@@ -505,9 +520,16 @@
     }
     if ($('sum-hint')) {
       const s = L.lineSum(linesNow()), gap = !f.auto && s != null && L.num(f.amount) !== s;
-      $('sum-hint').innerHTML = f.auto ? '自動加總上面的項目，有折扣可以直接改。' : gap ? `項目合計 ${money(s)} 元，和總金額不同。 <button type="button" class="link" data-line="auto">改用項目合計</button>` : '';
+      $('sum-hint').innerHTML = f.auto ? '自動加總上面的項目。有折扣請用下面的折扣欄。' : gap ? `項目合計 ${money(s)} 元，和總金額不同。 <button type="button" class="link" data-line="auto">改用項目合計</button>` : '';
     }
-    if ($('amt-hint')) $('amt-hint').textContent = f.type === 'fuel' && f.amount > 0 && f.qty > 0 ? `每${L.unit(v)} ${dec(f.amount / f.qty, 2)} 元` : '';
+    const dn = discNow(f), paid = dn && !dn.error ? dn.pay : L.num(f.amount); // 每公升價格用實付算
+    if ($('amt-hint')) $('amt-hint').textContent = f.type === 'fuel' && paid > 0 && f.qty > 0 ? `每${L.unit(v)} ${dec(paid / f.qty, 2)} 元` : '';
+    if ($('disc-hint')) {
+      const g = L.num(f.amount);
+      $('disc-hint').textContent = !dn ? (f.disc === 'rate' ? '填幾折，例如 9 是 9 折（付原價的 90%）。' : '填這次少付了多少元。') : dn.error ? dn.error
+        : (dn.rate != null ? `付原價的 ${dn.rate}%，` : '') + `原價 ${money(g)} − 折扣 ${money(dn.off)} ＝ 實付 ${money(dn.pay)} 元`;
+      $('disc-hint').classList.toggle('warn', !!(dn && dn.error));
+    }
   }
   async function saveRec() {
     if (readForm().type === 'service') {
@@ -525,6 +547,12 @@
     if (r.type === 'insurance') { Object.assign(r, { items: f.items || [], company: (f.company || '').trim(), start: f.start || '', end: f.end || '' }); if (!r.items.length) return err('請至少選一個險種。'); if (!L.isDate(r.end)) return err('請填保險迄日，才能提醒續保。'); if (r.start && r.start > r.end) return err('保險迄日比起日早，請再確認。'); }
     if (r.type === 'tax') { r.item = f.item; r.year = n('year'); r.paid = f.paid !== false; if (!(r.year >= 1990 && r.year <= 2100)) return err('年度請填西元年，例如 2026。'); }
     if (r.type === 'other') r.item = f.item;
+    if (f.dopen && L.DISC.includes(r.type)) { // v5.6 折扣：amount 存實付，原價另存 gross
+      const dn = discNow(f), note = String(f.dnote || '').trim().slice(0, L.DNOTE_MAX);
+      if (!dn && note) return err('折扣備註有寫，請填折扣，或按「不用折扣」。');
+      if (dn && dn.error) return err(dn.error);
+      if (dn) Object.assign(r, { gross: r.amount, amount: dn.pay, disc: f.disc === 'rate' ? 'rate' : 'off', dval: dn.rate ?? dn.off, dnote: note });
+    }
     $('rec-save').disabled = true;
     try {
       const v = carOf(r.vid), add = r.lines ? tracks(f, v).slice(L.listOf(v).length).filter(p => r.lines.some(l => !l.custom && l.item === p.item)) : [];
@@ -828,7 +856,7 @@
     else if (d.line) lineDo(d.line, +d.i);
     else if (d.type) { readForm(); if (form.type === 'service' && d.type !== 'service' && form.auto) form.amount = ''; form.type = d.type; if (form.isNew) { form.shop = ''; form.items = null; form.item = null; } recall(); drawForm(); }
     else if (d.v != null) pick(b);
-    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); }, 'add-here': () => openRec({ vid: carPage }), again: recAgain, odo: () => openOdo(vid), 'odo-here': () => openOdo(carPage), 'log-here': () => { vid = carPage; mem.set('vid', vid); location.hash = '#log'; } }[d.do] || (() => { }))();
+    else ({ add: () => active().length ? openRec({}) : openCar(), 'car-new': () => openCar(), close: () => b.closest('dialog').close(), more: () => { shown += 60; drawLog(); }, 'all-due': () => { allDue = true; drawHome(); }, 'add-here': () => openRec({ vid: carPage }), again: recAgain, 'disc-open': () => { readForm(); form.dopen = true; if (!form.disc) form.disc = 'off'; drawForm(); if ($('r-dval')) $('r-dval').focus({ preventScroll: true }); }, 'disc-none': () => { readForm(); Object.assign(form, { dopen: false, dval: '', dnote: '' }); drawForm(); }, odo: () => openOdo(vid), 'odo-here': () => openOdo(carPage), 'log-here': () => { vid = carPage; mem.set('vid', vid); location.hash = '#log'; } }[d.do] || (() => { }))();
   });
   function pick(b) {
     const box = b.parentElement, key = box.dataset.chips, inCar = $('car').contains(b);
@@ -837,7 +865,8 @@
       form.items = on ? [...(form.items || []), b.dataset.v] : form.items.filter(x => x !== b.dataset.v); return;
     }
     if (inCar) { readCar(); carForm[key] = b.dataset.v; drawCarForm(); return; }
-    readForm(); form[key] = b.dataset.v; drawForm();
+    readForm(); if (key === 'disc' && form.disc !== b.dataset.v) form.dval = ''; // 換扣金額／打折，數字意思不同，清掉重填
+    form[key] = b.dataset.v; drawForm();
   }
   $('rec-b').addEventListener('input', e => {
     const id = e.target.id; if (id === 'r-vid' || id === 'l-item') return;
