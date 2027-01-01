@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="version" content="5.4">
-<meta name="released" content="2027-01-01 10:35">
+<meta name="version" content="5.5">
+<meta name="released" content="2027-01-01 11:23">
 <title>汽機車保養紀錄</title>
 <meta name="description" content="記錄汽機車的加油、保養、保險和稅規費，提醒下次保養和繳費。">
 <meta property="og:type" content="website">
@@ -148,7 +148,7 @@ button.row:hover{background:var(--panel)}
 .empty{background:var(--panel);border-radius:10px;padding:26px 22px;display:grid;gap:10px;justify-items:start}
 #home-cards{display:grid;gap:14px;margin-bottom:26px}
 a.btn{text-decoration:none}
-.acct{grid-column:1/-1}.acct>p{max-width:42em}.acct #acct-note{margin:16px 0}.btns{display:flex;gap:10px;flex-wrap:wrap}#sync+.btns{margin-top:12px}#sync-go{min-width:7em}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:8px 0 16px}.kv dt{color:var(--mute)}.kv dd{margin:0;overflow-wrap:anywhere}#vu-check,#vu-force{min-width:7em}.acct{grid-column:1/-1}.acct>p{max-width:42em}.acct #acct-note{margin:16px 0}.btns{display:flex;gap:10px;flex-wrap:wrap}#sync+.btns{margin-top:12px}#sync-go{min-width:7em}
 #ver{margin-top:34px;padding-top:14px;border-top:1px solid var(--line)}
 #home-cards:not(:has(>:not([hidden]))){display:none}
 .filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
@@ -215,7 +215,10 @@ input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--acce
       <label>選擇檔案<input id="i-file" type="file" accept=".xlsx"></label><div id="i-out" style="margin-top:14px" role="status"></div></div>
     <div id="inst" hidden><h2>裝到手機</h2><p class="mute" style="margin:6px 0 16px">裝好後桌面會有「保養紀錄」圖示，打開就像 App，沒有網址列。用 Google 帳號登入的紀錄會同步；訪客資料可能不會帶過去，裝之前請先匯出 Excel，裝好再匯入。</p>
       <button class="btn main" id="inst-go" hidden>安裝到手機</button><p class="small mute" id="inst-ios" hidden>iPhone、iPad：在 Safari 點下方（或在 Chrome 點右上角）的「分享」按鈕，選「加入主畫面」。</p><p class="small mute" id="inst-and" hidden>Android：點瀏覽器右上角選單，選「加到主畫面」或「安裝應用程式」。</p></div>
-  </div><p class="small mute" id="ver"></p></section>
+    <div id="vup"><h2>版本與更新</h2><dl class="kv"><dt>目前版本</dt><dd id="vu-ver"></dd><dt>上架時間</dt><dd id="vu-rel"></dd><dt>上次檢查</dt><dd id="vu-chk" role="status">還沒檢查過</dd></dl>
+      <div class="btns"><button class="btn" id="vu-check">檢查更新</button><button class="btn main" id="vu-force">手動更新</button></div>
+      <p class="small mute" style="margin-top:12px">打開 App 時會自動檢查，有新版會在最上面出現「有新版，點這裡更新」。手動更新：有新版就馬上換；沒有新版也會重新下載網站檔案，畫面怪怪的或一直是舊版時可以按。</p></div>
+  </div></section>
 </main>
 
 <style>

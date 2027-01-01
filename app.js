@@ -992,7 +992,63 @@
     toast(await copyText(SHARE) ? '已複製網址，可以貼給別人。' : '這個瀏覽器不能複製，請自己複製網址列的網址。');
   };
   const meta = n => document.querySelector(`meta[name=${n}]`).content, ymd = d => d.slice(0, 10).split('-').map(Number).join('/') + d.slice(10); // 後面的幾點幾分照寫（v5.0，台灣時間）
-  $('ver').textContent = `版本 v${meta('version')}・更新日期 ${ymd(meta('released'))}`;
+  /* ---------- 版本與更新（v5.5，照分帳工具的「版本與更新」卡） ----------
+     檢查更新：直接讀網站上的 version.txt（第一行版本、第二行上架時間，tools/release.py 寫），sw.js 不攔，一定問網站。
+     查到新版就讓手機在背景先下載，下載好頂端出現「有新版，點這裡更新」；還是按了才換（2026-12-27 決定）。
+     手動更新：有新版就馬上換；沒有新版（或 30 秒沒下載好）就清掉手機存的網站檔案、取消離線功能再重新整理，打開後會重新下載。
+     Firebase 存的紀錄（還沒上傳的也是）和訪客資料都不在清的範圍。 */
+  const VER = meta('version'), CHK = 'vr-check', FILES = ['./', 'index.html', 'firebase-config.js', 'logic.js', 'excel.js', 'store.js', 'app.js', 'drag-sort.js', 'drag-sort.css', 'manifest.webmanifest']; // 要和 sw.js 的 OWN 一樣（圖示除外），計算測試會比
+  let swReg = null, asked = false;
+  const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); return x[0] !== y[0] ? x[0] > y[0] : x[1] > y[1]; }; // a 比 b 新
+  const lastChk = () => { try { const c = JSON.parse(mem.get(CHK) || 'null'); return c && c.at ? c : null; } catch { return null; } };
+  const hm = t => { const d = new Date(t), p = n => String(n).padStart(2, '0'); return (d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '/') + (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+  const chkText = c => !c ? '還沒檢查過' : hm(c.at) + '・' + (c.fail ? '連不上網站，沒查到' : newer(c.v, VER) ? '有新版 v' + c.v + (c.b ? '（' + ymd(c.b) + ' 上架）' : '') : '已經是最新');
+  $('vu-ver').textContent = 'v' + VER; $('vu-rel').textContent = ymd(meta('released')); $('vu-chk').textContent = chkText(lastChk());
+  async function checkUpdate() {
+    let c; const ac = new AbortController(), t = setTimeout(() => ac.abort(), 15000); // 15 秒沒回算連不上
+    try {
+      const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store', signal: ac.signal });
+      if (!r.ok) throw new Error(r.status);
+      const [v, b] = (await r.text()).trim().split(/\r?\n/).map(x => x.trim());
+      if (!/^\d+\.\d+$/.test(v || '')) throw new Error('看不懂');
+      c = { at: Date.now(), v, b: /^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(b || '') ? b : '' };
+    } catch { c = { at: Date.now(), fail: true }; }
+    clearTimeout(t); mem.set(CHK, JSON.stringify(c)); $('vu-chk').textContent = chkText(c);
+    c.new = !c.fail && newer(c.v, VER);
+    if (c.new && swReg) swReg.update().catch(() => { }); // 先在背景下載，好了頂端會出現更新提示
+    return c;
+  }
+  const busy = (b, t) => { b.disabled = !!t; b.textContent = t || b.dataset.label; };
+  $('vu-check').dataset.label = '檢查更新'; $('vu-force').dataset.label = '手動更新';
+  $('vu-check').onclick = async e => {
+    if (navigator.onLine === false) return toast('沒有網路，連上網路再檢查。');
+    const b = e.currentTarget; busy(b, '檢查中…'); const c = await checkUpdate(); busy(b);
+    toast(c.fail ? '連不上網站，等一下再試。' : c.new ? `有新版 v${c.v}，按「手動更新」就能換。` : '已經是最新版。');
+  };
+  const swReady = (reg, ms) => new Promise(res => { // 等新版下載好，ms 毫秒沒好就算了
+    if (reg.waiting) return res(reg.waiting);
+    const t = setTimeout(() => res(null), ms), done = w => { clearTimeout(t); res(w); };
+    const watch = i => { const f = () => { if (i.state === 'installed') done(i); else if (i.state === 'redundant') done(null); }; i.addEventListener('statechange', f); f(); };
+    if (reg.installing) watch(reg.installing); else reg.addEventListener('updatefound', () => reg.installing && watch(reg.installing), { once: true });
+  });
+  $('vu-force').onclick = async e => {
+    if (navigator.onLine === false) return toast('沒有網路，連上網路再更新。');
+    const b = e.currentTarget; busy(b, '更新中…'); $('vu-check').disabled = true;
+    const c = await checkUpdate();
+    if (c.fail) { busy(b); $('vu-check').disabled = false; return toast('連不上網站，現在更新不了，等一下再試。'); }
+    const sw = navigator.serviceWorker;
+    try {
+      if (c.new && swReg && sw && sw.controller) {
+        await swReg.update().catch(() => { });
+        const w = await swReady(swReg, 30000);
+        if (w) { asked = true; w.postMessage('skip'); setTimeout(() => location.reload(), 5000); return; } // 換好會自己重新整理；5 秒沒換就直接重新整理
+      }
+      if (window.caches) { const ks = await caches.keys(); await Promise.all(ks.filter(k => k.startsWith('vr-')).map(k => caches.delete(k))); }
+      if (swReg) await swReg.unregister();
+      await Promise.all(FILES.map(f => fetch(f, { cache: 'reload' }).catch(() => { }))); // 瀏覽器自己的快取也換新（沒有離線功能的瀏覽器靠這個）
+    } catch { }
+    location.reload();
+  };
   function start() {
     route();
     let slow = null;
@@ -1043,9 +1099,10 @@
   installUI();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && loaded() && L.today() !== drawnDay) draw(); });
   /* 新版的 sw.js 裝好後先等著，畫面上方顯示「有新版，點這裡更新」；按了才換新版並重新整理，免得打到一半被刷掉 */
-  if ('serviceWorker' in navigator && !window.SW_OFF && window.isSecureContext) {
-    const sw = navigator.serviceWorker; let asked = false;
+  const sw = 'serviceWorker' in navigator && !window.SW_OFF && window.isSecureContext ? navigator.serviceWorker : null;
+  if (sw) {
     sw.register('sw.js').then(reg => {
+      swReg = reg;
       /* 先問等著的新版是第幾版、哪天上架（v4.9），一起顯示；1 秒沒回就先只寫「有新版」 */
       const show = () => {
         const w = reg.waiting; if (!w || !sw.controller) return;
@@ -1062,5 +1119,9 @@
     }).catch(() => { });
     sw.addEventListener('controllerchange', () => { if (asked) location.reload(); });
   }
+  /* 打開時和回到前景（離上次超過 1 小時）記一次「上次檢查」（v5.5） */
+  const autoChk = () => { if (navigator.onLine !== false) checkUpdate(); };
+  autoChk();
+  document.addEventListener('visibilitychange', () => { const c = lastChk(); if (document.visibilityState === 'visible' && (!c || Date.now() - c.at > 36e5)) autoChk(); });
   start();
 }
