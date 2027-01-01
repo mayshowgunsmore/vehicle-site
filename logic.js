@@ -4,15 +4,16 @@
 
   /* ---------- 選項 ---------- */
   const TYPES = {
-    fuel: '加油', service: '保養維修', insurance: '保險', tax: '稅費', other: '其他', odo: '里程'
+    fuel: '加油', service: '保養維修', insurance: '保險', tax: '稅規費', other: '其他', odo: '里程'
   };
   /* 記一筆的類別按鈕、花費統計用的（「里程」另外從頁首和儀表板更新，v3.7） */
   const SPEND = ['fuel', 'service', 'insurance', 'tax', 'other'];
   const POWER = { gas: '汽油', hybrid: '油電', diesel: '柴油', ev: '電動' };
   const KIND = { moto: '機車', car: '汽車' };
-  const TAXES = { plate: '使用牌照稅', road: '公路養管費（原汽燃費）', etc: '其他稅費' };
+  /* 稅規費（v5.4 由「稅費」改名）：驗車、機車排氣定檢從「其他」搬進來 */
+  const TAXES = { plate: '使用牌照稅', road: '公路養管費（原汽燃費）', inspect: '驗車', emission: '機車排氣定檢', etc: '其他稅規費' };
   const INS = ['強制險', '第三人責任險', '車體險', '竊盜險', '駕駛人傷害險', '乘客險', '道路救援', '其他'];
-  const OTHERS = ['驗車', '機車排氣定檢', '停車', '過路費', '罰單', '洗車', '配件', '其他'];
+  const OTHERS = ['停車', '過路費', '罰單', '洗車', '配件', '其他'];
   const GRADES = { fuel: ['92', '95', '98', '柴油'], ev: ['家用充電', '快充', '慢充', '換電', '電池月租'] };
   const WARN_BEFORE = { insurance: 45, tax: 31, service: 30 };
   const EV_FREE_UNTIL = 2030; // 電動車免牌照稅、免公路養管費到 2030-12-31
@@ -79,7 +80,7 @@
   /* ---------- 紀錄 ---------- */
   const num = x => (x === '' || x == null || isNaN(+x)) ? null : +x;
   const byDate = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (num(a.odo) ?? 0) - (num(b.odo) ?? 0) || (a.created || 0) - (b.created || 0);
-  const counts = r => r.type !== 'odo' && (r.type !== 'tax' || r.paid !== false); // 還沒繳的稅費、「里程」不算花費
+  const counts = r => r.type !== 'odo' && (r.type !== 'tax' || r.paid !== false); // 還沒繳的稅規費、「里程」不算花費
   const cost = r => counts(r) ? (num(r.amount) || 0) : 0;
   const sum = (list, f) => list.reduce((s, x) => s + f(x), 0);
   const odoNow = (v, recs) => recs.reduce((m, r) => r.vid === v.id && num(r.odo) != null ? Math.max(m, +r.odo) : m, num(v.odo0) || 0);
@@ -208,6 +209,9 @@
     return out;
   }
 
+  /* 驗車、排氣定檢 v5.4 起記在「稅規費」；v5.3 以前記在「其他」的也算做過了 */
+  const isTax = (r, k) => r.type === 'tax' && r.item === k || r.type === 'other' && r.item === TAXES[k];
+
   function emissionReminder(v, recs, t) {
     if (v.kind !== 'moto' || isEv(v) || !v.reg || !v.made) return [];
     const five = addMonths(v.made + '-01', 60), [ty] = parts(t), mm = v.reg.slice(5, 7);
@@ -215,8 +219,8 @@
       const base = y + '-' + mm + '-01', start = addMonths(base, -1), due = monthEnd(addMonths(base, 1));
       if (monthEnd(base) < five || createdDay(v) > due) continue;
       const next = addMonths(start, 12);
-      if (recs.some(r => r.type === 'other' && r.item === '機車排氣定檢' && r.date >= start && r.date < next)) continue;
-      return [{ key: 'emission-' + y, kind: 'emission', title: y + ' 年機車排氣定檢', start, due, warn: 30, fill: { type: 'other', item: '機車排氣定檢' } }];
+      if (recs.some(r => isTax(r, 'emission') && r.date >= start && r.date < next)) continue;
+      return [{ key: 'emission-' + y, kind: 'emission', title: y + ' 年機車排氣定檢', start, due, warn: 30, fill: { type: 'tax', item: 'emission' } }];
     }
     return [];
   }
@@ -234,8 +238,8 @@
       const start = addMonths(d, -1), due = addMonths(d, 1);
       if (createdDay(v) > due) continue;
       const step = d >= ten ? 6 : 12;
-      if (recs.some(r => r.type === 'other' && r.item === '驗車' && r.date >= start && r.date < addMonths(start, step))) continue;
-      return [{ key: 'inspect-' + d, kind: 'inspect', title: '定期驗車', start, due, warn: 30, note: '指定日期 ' + d, fill: { type: 'other', item: '驗車' } }];
+      if (recs.some(r => isTax(r, 'inspect') && r.date >= start && r.date < addMonths(start, step))) continue;
+      return [{ key: 'inspect-' + d, kind: 'inspect', title: '定期驗車', start, due, warn: 30, note: '指定日期 ' + d, fill: { type: 'tax', item: 'inspect' } }];
     }
     return [];
   }

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="version" content="5.2">
-<meta name="released" content="2026-12-31 11:47">
+<meta name="version" content="5.4">
+<meta name="released" content="2027-01-01 10:35">
 <title>汽機車保養紀錄</title>
-<meta name="description" content="記錄汽機車的加油、保養、保險和稅費，提醒下次保養和繳費。">
+<meta name="description" content="記錄汽機車的加油、保養、保險和稅規費，提醒下次保養和繳費。">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="zh_TW">
 <meta property="og:title" content="汽機車保養紀錄">
-<meta property="og:description" content="記錄汽機車的加油、保養、保險和稅費，提醒下次保養和繳費。">
+<meta property="og:description" content="記錄汽機車的加油、保養、保險和稅規費，提醒下次保養和繳費。">
 <meta property="og:url" content="https://mayshowgunsmore.github.io/vehicle-site/">
 <meta property="og:image" content="https://mayshowgunsmore.github.io/vehicle-site/icon-512.png">
 <meta property="og:image:width" content="512">
@@ -24,6 +24,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="保養紀錄">
+<link rel="stylesheet" href="drag-sort.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
@@ -249,16 +250,15 @@ label.c{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:500
 .plan input{padding-inline:8px}
 .plan .mine{display:flex;flex-direction:column;gap:2px;min-width:0}.plan .mine strong{overflow-wrap:anywhere}.plan .mine .link{padding:2px 0}
 .plan.items4{grid-template-columns:minmax(0,1.35fr) minmax(0,1.2fr) minmax(0,.7fr) 32px 36px;gap:6px;padding:4px 0;border-bottom:1px solid var(--line)}.plan.items4 input[type=checkbox]{width:22px;height:22px;min-height:0;padding:0;justify-self:center;accent-color:var(--cone)}.plan.items4 .mine .small{display:flex;flex-wrap:wrap;gap:0 10px}
-.grip{width:36px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:none;color:var(--mute);cursor:grab;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.grip:hover{color:var(--key)}
-#car-b [data-row]{transition:transform .15s}#car-b .plan.lift{position:relative;z-index:2;transition:none;background:var(--bg);border-radius:8px;box-shadow:0 8px 20px rgb(0 0 0/.3)}#car-b .plan.lift .grip{color:var(--key)}
-body.dragging,body.dragging *{user-select:none;-webkit-user-select:none;cursor:grabbing!important}
+.grip{width:36px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:none;color:var(--mute);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.grip:hover{color:var(--key)}
+/* 拖拉排序（v5.4 換成 smooth-drag-sort，drag-sort.css 原封不動，這裡只設顏色）：按住時把手交通錐橘、那列淡橘底，浮起來的列底色和平常一樣 */
+:root{--ds-accent:var(--key);--ds-press-bg:var(--key-bg);--ds-lift-bg:var(--bg)}.cars>li.ds-pressing{background:var(--ds-press-bg)}
 #car-b .plan.moved{animation:moved 1.2s ease-out}@keyframes moved{from{background:var(--key-bg)}to{background:transparent}}
 #ask-p{white-space:pre-line}
 #toast{width:max-content;position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;display:flex;gap:14px;align-items:center;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:9px;max-width:calc(100% - 32px)}
 #toast button{background:none;border:0;color:inherit;font-weight:700;text-decoration:underline;min-height:36px}
 .cars{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
-.cars>li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);background:var(--bg);transition:transform .15s}
-.cars>li.lift{position:relative;z-index:2;transition:none;border-radius:8px;box-shadow:0 8px 20px rgb(0 0 0/.3)}.cars>li.lift .grip{color:var(--key)}
+.cars>li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);background:var(--bg)}
 .cars>li.moved{animation:moved 1.2s ease-out}
 .cars .go{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;padding:16px 6px;color:var(--ink);text-decoration:none}
 .cars .go strong{font-size:18px;font-weight:600;overflow-wrap:anywhere}.cars .go .n{color:var(--mute)}
@@ -285,6 +285,7 @@ body.dragging,body.dragging *{user-select:none;-webkit-user-select:none;cursor:g
 <script src="logic.js"></script>
 <script src="excel.js"></script>
 <script src="store.js"></script>
+<script src="drag-sort.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

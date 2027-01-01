@@ -14,7 +14,7 @@
     grade: ['油品或充電方式', 15, r => r.grade || ''], full: ['加滿', 7, r => r.type === 'fuel' ? yes(r.full) : ''], gap: ['中間有漏記', 11, r => r.type === 'fuel' ? yes(r.gap) : ''],
     labor: ['工資', 9, L.laborOf, 'int'],
     company: ['保險公司', 14, r => r.company || ''], start: ['保險起日', 12, r => D(r.start), 'date'], end: ['保險迄日', 12, r => D(r.end), 'date'],
-    year: ['稅費年度', 10, r => r.type === 'tax' ? L.num(r.year) : null, 'year'], paid: ['已繳', 7, r => r.type === 'tax' ? yes(r.paid !== false) : ''],
+    year: ['稅規費年度', 10, r => r.type === 'tax' ? L.num(r.year) : null, 'year'], paid: ['已繳', 7, r => r.type === 'tax' ? yes(r.paid !== false) : ''],
     note: ['備註', 26, r => r.note || ''], id: ['編號', 18, r => r.id], vid: ['車輛編號', 18, r => r.vid],
     eco: ['油耗', 10, (r, v, x) => x.eco[r.id] ?? null, 'dec'], ecoUnit: ['油耗單位', 10, (r, v, x) => x.eco[r.id] ? (L.isEv(v) ? 'km/度' : 'km/L') : '']
   };
@@ -23,7 +23,7 @@
     ['加油', ['fuel'], ['date', 'car', 'odo', 'qty', 'price', 'amount', 'grade', 'full', 'eco', 'ecoUnit', 'shop', 'note']],
     ['保養維修', ['service'], ['date', 'car', 'item', 'odo', 'amount', 'labor', 'shop', 'note']],
     ['保險', ['insurance'], ['car', 'company', 'item', 'start', 'end', 'amount', 'date', 'note']],
-    ['稅費', ['tax'], ['year', 'car', 'item', 'amount', 'paid', 'date', 'note']],
+    ['稅規費', ['tax'], ['year', 'car', 'item', 'amount', 'paid', 'date', 'note']],
     ['其他', ['other'], ['date', 'car', 'item', 'amount', 'odo', 'shop', 'note']],
     ['里程', ['odo'], ['date', 'car', 'odo', 'note']] // v3.7 直接更新的目前里程
   ];
@@ -32,7 +32,7 @@
     ['日期', 12, r => D(r.date), 'date'], ['車輛', 14, (r, v) => v.name], ['項目', 20, (r, v, l) => l.item], ['金額', 10, (r, v, l) => l.amount, 'int'], ['備註', 30, (r, v, l) => l.note],
     ['其他項目', 10, (r, v, l) => yes(l.custom)], ['里程', 10, r => L.num(r.odo), 'int'], ['店家', 18, r => r.shop || ''], ['紀錄編號', 18, r => r.id]
   ];
-  const MUTE = { tax: '稅費', emission: '排氣定檢', inspect: '驗車', insurance: '保險', service: '保養' };
+  const MUTE = { tax: '稅規費', emission: '排氣定檢', inspect: '驗車', insurance: '保險', service: '保養' };
   const CAR = [
     ['名稱', 14, v => v.name], ['車牌', 12, v => v.plate || ''], ['車種', 8, v => L.KIND[v.kind]], ['動力', 8, v => L.POWER[v.power]], ['排氣量', 9, v => L.num(v.cc), 'int'],
     ['出廠年月', 11, v => v.made || ''], ['發照日期', 12, v => D(v.reg), 'date'], ['指定檢驗日', 12, v => D(v.insp), 'date'], ['起始里程', 10, v => L.num(v.odo0), 'int'], ['目前里程', 10, (v, x) => L.odoNow(v, x.recs), 'int'],
@@ -148,11 +148,11 @@
   const badNum = (rows, g, cols) => cols.find(h => rows.has(h) && g(h) !== '' && number(g(h)) == null);
   // 檔案裡沒有這欄時，網站上已有的那筆保留原本的內容，不清掉
   const CF = { 車牌: ['plate'], 排氣量: ['cc'], 出廠年月: ['made'], 發照日期: ['reg'], 指定檢驗日: ['insp'], 起始里程: ['odo0'], 狀態: ['archived'], 關閉的提醒: ['mute'], 開始使用日: ['createdOn'] };
-  const RF = { 金額: ['amount'], 里程: ['odo'], 店家: ['shop'], 備註: ['note'], 公升或度: ['qty'], 油品或充電方式: ['grade'], 加滿: ['full'], 中間有漏記: ['gap'], 保險公司: ['company'], 保險起日: ['start'], 保險迄日: ['end'], 稅費年度: ['year'], 已繳: ['paid'], 項目: ['items', 'item'] };
+  const RF = { 金額: ['amount'], 里程: ['odo'], 店家: ['shop'], 備註: ['note'], 公升或度: ['qty'], 油品或充電方式: ['grade'], 加滿: ['full'], 中間有漏記: ['gap'], 保險公司: ['company'], 保險起日: ['start'], 保險迄日: ['end'], 稅規費年度: ['year'], 已繳: ['paid'], 項目: ['items', 'item'] };
   const keep = (rows, map, it, was) => { if (was) for (const h in map) if (!rows.has(h)) for (const f of map[h]) { if (f in was) it[f] = was[f]; else delete it[f]; } };
   // 欄位的中文名稱（確認畫面列出改了哪些）
   const FL = { name: '名稱', plate: '車牌', kind: '車種', power: '動力', cc: '排氣量', made: '出廠年月', reg: '發照日期', insp: '指定檢驗日', odo0: '起始里程', archived: '狀態', mute: '關閉的提醒', list: '保養項目', createdOn: '開始使用日',
-    vid: '車輛', type: '類別', date: '日期', amount: '金額', odo: '里程', shop: '店家', note: '備註', qty: '公升或度', grade: '油品或充電方式', full: '加滿', gap: '中間有漏記', lines: '保養維修項目', items: '項目', company: '保險公司', start: '保險起日', end: '保險迄日', item: '項目', year: '稅費年度', paid: '已繳' };
+    vid: '車輛', type: '類別', date: '日期', amount: '金額', odo: '里程', shop: '店家', note: '備註', qty: '公升或度', grade: '油品或充電方式', full: '加滿', gap: '中間有漏記', lines: '保養維修項目', items: '項目', company: '保險公司', start: '保險起日', end: '保險迄日', item: '項目', year: '稅規費年度', paid: '已繳' };
   // 同一筆的判斷：同車、同天、同類別、同金額、同里程、同項目
   const what = r => r.type === 'service' ? L.itemsOf(r.lines || []).join('、') : r.type === 'insurance' ? (r.items || []).join('、') : r.type === 'fuel' ? String(r.qty ?? '') : r.item || '';
   const fp = r => [r.vid, r.date, r.type, r.amount ?? '', r.odo ?? '', what(r)].join('|');
@@ -224,13 +224,14 @@
       (detail[k] = detail[k] || { n, lines: [] }).lines.push(l);
     }
     for (const [n, g] of rr || []) {
-      const type = keyOf(L.TYPES, g('類別')),
+      // v5.3 以前匯出的檔案：類別「稅費」、記在「其他」的驗車和排氣定檢都當成稅規費
+      const type = g('類別') === '稅費' || g('類別') === '其他' && /^(驗車|機車排氣定檢)$/.test(g('項目')) ? 'tax' : keyOf(L.TYPES, g('類別')),
          d = date(g('日期')), why = m => bad.push('全部紀錄第 ' + n + ' 列：' + m);
       const v = known.find(c => c.id === g('車輛編號')) || known.find(c => g('車輛') && (c.name === g('車輛') || c.plate === g('車輛')));
       if (!v) { why('找不到車輛「' + g('車輛') + '」'); continue; }
       if (!type) { why('類別「' + g('類別') + '」不是網站的選項'); continue; }
       if (!d) { why('日期看不懂，請用 2026-01-31 這種格式'); continue; }
-      const nb = badNum(rr, g, ['金額', '里程', '公升或度', '工資', '稅費年度']); if (nb) { why(`「${nb}」看不懂（${g(nb)}），請只寫數字`); continue; }
+      const nb = badNum(rr, g, ['金額', '里程', '公升或度', '工資', '稅規費年度', '稅費年度']); if (nb) { why(`「${nb}」看不懂（${g(nb)}），請只寫數字`); continue; }
       const own = okId(g('編號')) && !seen.has(g('編號')), id = own ? g('編號') : newId('r') + n, was = records.find(z => z.id === id);
       seen.add(id);
       const r = { id, vid: v.id, type, date: d, amount: number(g('金額')), odo: number(g('里程')), shop: g('店家'), note: g('備註') };
@@ -245,7 +246,7 @@
         if (!r.lines.length) { why('保養維修沒有寫項目'); continue; }
       }
       if (type === 'insurance') Object.assign(r, { items: split(item), company: g('保險公司'), start: date(g('保險起日')), end: date(g('保險迄日')) });
-      if (type === 'tax') Object.assign(r, { item: keyOf(L.TAXES, item) || (/牌照/.test(item) ? 'plate' : /養管|燃料|汽燃/.test(item) ? 'road' : 'etc'), year: number(g('稅費年度')) || +d.slice(0, 4), paid: g('已繳') !== '否' });
+      if (type === 'tax') Object.assign(r, { item: keyOf(L.TAXES, item) || (/牌照/.test(item) ? 'plate' : /養管|燃料|汽燃/.test(item) ? 'road' : /驗車/.test(item) ? 'inspect' : /排氣/.test(item) ? 'emission' : 'etc'), year: number(g('稅規費年度') || g('稅費年度')) || +d.slice(0, 4), paid: g('已繳') !== '否' });
       if (type === 'other') r.item = L.OTHERS.includes(item) ? item : '其他';
       if (type === 'other' && r.item === '其他' && item && item !== '其他') r.note = [item, r.note].filter(Boolean).join('；');
       if (type !== 'service') keep(rr, RF, r, was && was.type === type ? was : null);

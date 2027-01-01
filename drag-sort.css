@@ -1,0 +1,18 @@
+/* smooth-drag-sort 的樣式。顏色用變數，照網站的配色改這三個就好 */
+:root{--ds-accent:#2563eb;--ds-press-bg:rgba(37,99,235,.12);--ds-lift-bg:#fff}
+@media (prefers-color-scheme:dark){:root{--ds-lift-bg:#1f2430}}
+/* 把手：擋掉手指捲動和長按選單，其他地方照常捲 */
+.ds-handle{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ds-sorting{position:relative;user-select:none;-webkit-user-select:none}.ds-sorting .ds-handle{cursor:grabbing}
+/* 手指按著還沒浮起來：那列底色慢慢變深、把手變主色 */
+.ds-pressing{background:var(--ds-press-bg)}.ds-pressing .ds-handle{color:var(--ds-accent)}
+/* 浮起來：放大一點、加陰影，蓋在其他列上面 */
+.ds-lifted{position:relative;z-index:3;scale:1.03;background:var(--ds-lift-bg);border-radius:10px;box-shadow:0 10px 24px rgba(0,0,0,.22),0 2px 6px rgba(0,0,0,.12)}
+.ds-lifted.ds-drop{scale:1;box-shadow:0 0 0 rgba(0,0,0,0)}
+/* 手機開「減少動態效果」時不跑動畫，只換順序 */
+@media (prefers-reduced-motion:no-preference){
+  .ds-pressing{transition:background-color .5s linear}
+  .ds-sorting>*{transition:translate .2s ease}
+  .ds-sorting>.ds-lifted{transition:scale .15s ease,box-shadow .15s ease}
+  .ds-sorting>.ds-lifted.ds-drop{transition:translate .2s ease,scale .2s ease,box-shadow .2s ease}
+}

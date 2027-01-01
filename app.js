@@ -10,7 +10,7 @@
   let ready = { vehicles: false, records: false }, cars = [], recs = [];
   let vid = mem.get('vid') || '', view = 'home', shown = 60, allDue = false, drawnDay = L.today(), wantAdd = false;
   let form = null, carForm = null; // 正在填的表單
-  let carPage = '', carSort = null, carMark = null; // 車輛頁正在看的那一輛（#cars/<編號>）、車輛清單的拖拉
+  let carPage = '', carSort = null, carMark = null, sorting = () => false; // 車輛頁正在看的那一輛（#cars/<編號>）、車輛清單的拖拉
 
   /* ---------- 存檔 ---------- */
   const why = e => {
@@ -97,7 +97,7 @@
     const v = carOf(r.vid);
     if (r.type === 'fuel' && r.grade === '電池月租') return r.grade;
     if (r.type === 'fuel') return (v ? L.fuelName(v) : '加油') + (r.qty ? ' ' + dec(+r.qty, 2) + ' ' + (v ? L.unit(v) : '公升') : '') + (r.grade ? '（' + r.grade + '）' : '');
-    if (r.type === 'tax') return r.year + ' 年' + (L.TAXES[r.item] || '稅費');
+    if (r.type === 'tax') return r.year + ' 年' + (L.TAXES[r.item] || '稅規費');
     return X.label(r) || L.TYPES[r.type];
   }
   /* 列表：標題是類別，小字是里程、店家、備註；三個都沒填才寫內容，免得分不出是哪一筆 */
@@ -141,7 +141,7 @@
     if (many && gx) $('home-exp').querySelector('p').insertAdjacentHTML('afterend', `<p>紀錄也已經有 ${money(recs.length)} 筆，匯出後可以把不需要的舊紀錄刪掉，網站打開會比較快。</p>`); // 兩個原因併成一張卡
     $('home-note').hidden = !many || gx;
     if (many && !gx) $('home-note').innerHTML = `<h3>紀錄已經有 ${money(recs.length)} 筆</h3><p>${Store.guest ? '訪客模式的紀錄只存在這台裝置，建議到設定頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快。' : '建議到設定頁匯出一份備份，再把不需要的舊紀錄刪掉，網站打開會比較快，也比較不會用完每天的免費額度。'}</p><a class="btn" href="#excel">去匯出 Excel</a>`;
-    /* 選一輛車時，保養已經在頁首的「保養進度」板子上，這裡只列稅費、驗車、保險、排氣（v4.6）；選「全部」照舊全部列 */
+    /* 選一輛車時，保養已經在頁首的「保養進度」板子上，這裡只列稅規費、驗車、保險、排氣（v4.6）；選「全部」照舊全部列 */
     const t = L.today(), one = carOf(vid), all = (one ? [one] : active()).flatMap(v => L.reminders(v, recs, t)), list = one ? all.filter(m => m.kind !== 'service') : all;
     const except = one && all.some(m => m.kind === 'service' && m.state !== 'later') ? '除了保養，' : ''; // 板子上有快到或超過的，就不能只說「沒有要處理的事」
     const rank = { over: 0, now: 1, later: 2 }; list.sort((a, b) => rank[a.state] - rank[b.state] || (a.sort < b.sort ? -1 : 1));
@@ -253,7 +253,7 @@
     if (one) { $('cars').innerHTML = carDash(one); return; }
     const on = active(), off = cars.filter(c => c.archived), ae = document.activeElement;
     const fg = ae && $('cars').contains(ae) && ae.closest('[data-grip]'), keep = carMark && Date.now() < carMark.t ? carMark : fg && { key: fg.closest('[data-sort]').dataset.sort, j: fg.dataset.grip, t: 0 }; // 重畫後焦點和「剛移過」的亮光留在原處
-    const grp = (list, key) => `<ul class="cars" data-sort="${key}">${list.map((v, i) => `<li data-crow="${i}"><a class="go" href="#cars/${encodeURIComponent(v.id)}"><strong>${esc(v.name)}</strong>${v.plate ? `<span class="n">${esc(v.plate)}</span>` : ''}</a><button class="btn" data-edit="${esc(v.id)}" aria-label="修改${esc(v.name)}">修改</button>${list.length > 1 ? `<button type="button" class="grip" data-grip="${i}" title="按住拖拉排順序" aria-label="移動「${esc(v.name)}」，現在第 ${i + 1} 輛，共 ${list.length} 輛。按住拖拉，或用上下鍵移動">${GRIP}</button>` : ''}</li>`).join('')}</ul>`;
+    const grp = (list, key) => `<ul class="cars" data-sort="${key}">${list.map((v, i) => `<li data-crow="${i}"><a class="go" href="#cars/${encodeURIComponent(v.id)}"><strong>${esc(v.name)}</strong>${v.plate ? `<span class="n">${esc(v.plate)}</span>` : ''}</a><button class="btn" data-edit="${esc(v.id)}" aria-label="修改${esc(v.name)}">修改</button>${list.length > 1 ? `<button type="button" class="grip ds-handle" data-grip="${i}" title="按住拖拉排順序" aria-label="移動「${esc(v.name)}」，現在第 ${i + 1} 輛，共 ${list.length} 輛。按住拖拉，或用上下鍵移動">${GRIP}</button>` : ''}</li>`).join('')}</ul>`;
     $('cars').innerHTML = cars.length ? `<p class="hint">點車名看那一輛的提醒、保養進度和花費。${cars.length > 1 ? '按住右邊的 ≡ 拖拉排順序，頁首選車和選單也照這個順序。' : ''}</p>`
       + (on.length ? grp(on, 'on') : '') + (off.length ? `<h3 class="cars-off">已停用</h3>${grp(off, 'off')}` : '')
       : '<div class="empty"><h3>還沒有車輛</h3><p>每輛車分開記錄，提醒也會照車種和車齡計算。</p><button class="btn main" data-do="car-new">新增車輛</button></div>';
@@ -310,6 +310,7 @@
 
   const DRAW = { home: drawHome, log: drawLog, stats: drawStats, cars: drawCars, excel: drawExcel };
   function draw() {
+    if (sorting()) { needDraw = true; return; } // 拖拉排序中：放完再畫（v5.4）
     if (loaded() && vid && !carOf(vid)) vid = '';
     if (loaded() && !vid && active().length === 1) vid = active()[0].id;
     drawTop();
@@ -329,7 +330,6 @@
     if (h === 'add') { view = 'home'; wantAdd = true; }
     else view = VIEWS.includes(h) ? h : 'home';
     try { carPage = view === 'cars' ? decodeURIComponent(id) : ''; } catch (e) { carPage = ''; }
-    if (carSort) carSort.stop();
     shown = 60; draw();
   }
 
@@ -611,7 +611,7 @@
       const name = !p.was || p.edit ? `<input aria-label="${p.was ? '「' + esc(p.was) + '」的新名稱' : '新項目名稱'}" id="pl-n${i}" maxlength="20" placeholder="${p.was ? esc(p.was) : '項目名稱'}" value="${esc(p.item)}" autocomplete="off">` : `<strong>${esc(p.item)}</strong>`;
       const acts = [p.was && (p.edit ? `<button type="button" class="link" data-row-do="back" data-i="${i}">不改名</button>` : `<button type="button" class="link" data-row-do="rename" data-i="${i}" aria-label="改名${esc(p.item)}">改名</button>`),
         `<button type="button" class="link" data-row-do="del" data-i="${i}" aria-label="刪除${esc(p.was || p.item || '這一項')}">刪除</button>`].filter(Boolean).join('　');
-      return `<div class="plan items4" data-row="${i}"><div class="mine">${name}<span class="small">${acts}</span></div><input aria-label="${esc(p.item || '這一項')}，公里" id="pl-k${i}" ${NUM} value="${esc(p.km)}"><input aria-label="${esc(p.item || '這一項')}，月" id="pl-m${i}" ${NUM} value="${esc(p.months)}"><input type="checkbox" aria-label="追蹤${esc(p.item || '這一項')}" id="pl-o${i}" ${p.on ? 'checked' : ''}><button type="button" class="grip" id="pl-g${i}" data-grip="${i}" title="按住拖拉排順序" aria-label="移動「${esc(p.item || p.was || '這一項')}」，現在第 ${i + 1} 項，共 ${f.rows.length} 項。按住拖拉，或用上下鍵移動"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>`;
+      return `<div class="plan items4" data-row="${i}"><div class="mine">${name}<span class="small">${acts}</span></div><input aria-label="${esc(p.item || '這一項')}，公里" id="pl-k${i}" ${NUM} value="${esc(p.km)}"><input aria-label="${esc(p.item || '這一項')}，月" id="pl-m${i}" ${NUM} value="${esc(p.months)}"><input type="checkbox" aria-label="追蹤${esc(p.item || '這一項')}" id="pl-o${i}" ${p.on ? 'checked' : ''}><button type="button" class="grip ds-handle" id="pl-g${i}" data-grip="${i}" title="按住拖拉排順序" aria-label="移動「${esc(p.item || p.was || '這一項')}」，現在第 ${i + 1} 項，共 ${f.rows.length} 項。按住拖拉，或用上下鍵移動"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>`;
     };
     $('car-t').textContent = f.isNew ? '新增車輛' : '修改車輛'; $('car-del').hidden = !!f.isNew;
     $('car-b').innerHTML = `<div class="g2">${inp('c-name', '名稱', f.name, 'placeholder="例如：通勤機車" maxlength="20"')}${inp('c-plate', '車牌', f.plate, 'maxlength="10" autocapitalize="characters" autocomplete="off"')}</div>
@@ -620,10 +620,10 @@
       <div class="g2">${inp('c-made', '出廠年月', f.made, 'type="month" placeholder="2020-05"')}${inp('c-reg', '發照日期', f.reg, 'type="date"')}</div><p class="hint">兩個日期都在行照上，用來計算${inspects ? '驗車' : ''}${inspects && emits ? '和' : ''}${emits ? '排氣定檢' : ''}${inspects || emits ? '時間' : '領牌年度'}。</p>
       ${inspects ? inp('c-insp', '下次指定檢驗日（選填）', f.insp, 'type="date"', '<span class="hint">行照上的日期和網站算的不同時才填。</span>') : ''}
       ${inp('c-odo0', '開始記錄時的里程（公里）', f.odo0, NUM)}
-      <div class="f" id="c-mine" data-sort="rows">保養項目<span class="hint">按住右邊的 ≡ 拖拉排順序，保養維修的選單也照這個順序。勾「追蹤」才會提醒，公里和月數先到的先提醒，週期請照車主手冊修改。</span>
+      <div class="f" id="c-mine">保養項目<span class="hint">按住右邊的 ≡ 拖拉排順序，保養維修的選單也照這個順序。勾「追蹤」才會提醒，公里和月數先到的先提醒，週期請照車主手冊修改。</span>
         ${f.isNew && others.length ? `<label>清單從哪裡來（選填）<select id="c-copy"><option value="">照車種的預設項目</option>${others.map(c => `<option value="${esc(c.id)}" ${f.copy === c.id ? 'selected' : ''}>複製「${esc(c.name)}」的清單</option>`).join('')}</select></label>` : ''}
         <div class="plan items4 small mute"><span>項目</span><span>公里</span><span>月</span><span>追蹤</span><span>排序</span></div>
-        ${f.rows.map(row).join('')}
+        <div id="c-rows">${f.rows.map(row).join('')}</div>
         <p class="small mute" id="c-count">共 ${named} 項，每輛車最多 ${L.ITEM_MAX} 項（不追蹤的也算）。</p>
         <div class="acts" style="justify-content:flex-start">${room > 0 ? '<button type="button" class="btn" data-row-do="add">＋ 新增項目</button>' : ''}</div>
         ${f.gone.length ? `<p class="hint warn">按「儲存車輛」後刪除：${f.gone.map((g, i) => `${esc(g.was)} <button type="button" class="link" data-row-do="undo" data-i="${i}" aria-label="不刪除${esc(g.was)}">不刪除</button>`).join('　')}</p>` : ''}</div>
@@ -659,78 +659,6 @@
     const to = act === 'rename' || act === 'add' ? $('pl-n' + at) : act === 'undo' ? $('c-count') : null;
     if (to) { to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' }); }
   }
-  /* 拖拉排序（v3.1 保養項目，v3.5 起車輛清單也用）：只有每列最右邊的把手能拖。手指按住 0.3 秒、沒移動才開始（按下就滑＝照常捲動），
-     滑鼠按住直接拖；拖到畫面上下邊緣自動捲動；把手也能用鍵盤上下鍵移、Esc 取消。拖的時候只移動畫面，放開才改順序。
-     一組可以排的列放在 data-sort 裡，每列 data-row（車輛清單用 data-crow），把手 data-grip＝第幾列；host 是收事件的容器，scroller 是會捲的那個（null＝整頁） */
-  const HOLD = 300, SLOP = 8, EDGE = 60;
-  let drag = null; // 同一時間只會有一個在拖
-  function sortable(host, scroller, move, row = 'data-row') {
-    let hold = null;
-    const sc = () => scroller ? scroller.scrollTop : scrollY;
-    const view = () => {
-      if (scroller) return scroller.getBoundingClientRect();
-      const n = document.querySelector('nav').getBoundingClientRect(); // 手機的分頁列在下面、電腦的在上面，都不算可以拖的範圍
-      return n.top < innerHeight / 2 ? { top: n.bottom, bottom: innerHeight } : { top: 0, bottom: n.top };
-    };
-    const roll = v => { if (scroller) scroller.scrollTop += v; else scrollBy(0, v); };
-    function grab(g, y, touch) {
-      const box = g.closest('[data-sort]'); if (!box) return;
-      const rows = [...box.querySelectorAll(`[${row}]`)], i = +g.dataset.grip; if (!rows[i]) return;
-      const s = sc(), at = rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top + s, h: b.height }; });
-      const gap = at[i + 1] ? at[i + 1].top - at[i].top - at[i].h : i ? at[i].top - at[i - 1].top - at[i - 1].h : 0;
-      drag = { i, j: i, rows, at, box, gap, y0: y + s, y, touch, drop };
-      rows[i].classList.add('lift'); document.body.classList.add('dragging');
-      if (touch && navigator.vibrate) try { navigator.vibrate(15); } catch (e) { }
-      tick();
-    }
-    function place() {
-      const d = drag, me = d.at[d.i], last = d.at[d.at.length - 1], step = me.h + d.gap;
-      const dy = Math.max(d.at[0].top - me.top, Math.min(last.top + last.h - me.top - me.h, d.y + sc() - d.y0));
-      const mid = me.top + me.h / 2 + dy;
-      d.j = d.at.filter((a, k) => k !== d.i && a.top + a.h / 2 < mid).length;
-      d.rows.forEach((r, k) => { r.style.transform = k === d.i ? `translateY(${dy}px)` : k > d.i && k <= d.j ? `translateY(${-step}px)` : k < d.i && k >= d.j ? `translateY(${step}px)` : ''; });
-    }
-    function tick() {
-      const d = drag; if (!d || d.drop !== drop) return;
-      const b = view(), v = d.y < b.top + EDGE ? d.y - b.top - EDGE : d.y > b.bottom - EDGE ? d.y - b.bottom + EDGE : 0;
-      if (v) roll(Math.max(-20, Math.min(20, v / 3)));
-      place(); d.raf = requestAnimationFrame(tick);
-    }
-    function drop(ok) {
-      const d = drag; if (!d || d.drop !== drop) return; drag = null; cancelAnimationFrame(d.raf);
-      document.body.classList.remove('dragging');
-      d.rows.forEach(r => { r.style.transform = ''; r.classList.remove('lift'); });
-      if (ok && d.j !== d.i) move(d.box, d.i, d.j);
-    }
-    const unhold = () => { if (hold) { clearTimeout(hold.t); hold = null; } };
-    host.addEventListener('touchstart', e => {
-      unhold(); const g = e.target.closest('[data-grip]'); if (!g || e.touches.length > 1 || drag) return;
-      const t = e.touches[0]; hold = { x: t.clientX, y: t.clientY, t: setTimeout(() => { const h = hold; hold = null; if (h && g.isConnected) grab(g, h.y, true); }, HOLD) };
-    }, { passive: true });
-    host.addEventListener('touchmove', e => {
-      const t = e.touches[0];
-      if (drag && drag.touch && drag.drop === drop) { if (e.cancelable) e.preventDefault(); drag.y = t.clientY; }
-      else if (hold && Math.hypot(t.clientX - hold.x, t.clientY - hold.y) > SLOP) unhold(); // 還沒按滿 0.3 秒就移動：當成捲動
-    }, { passive: false });
-    host.addEventListener('touchend', e => { unhold(); if (drag && drag.touch && drag.drop === drop) { if (e.cancelable) e.preventDefault(); drop(true); } });
-    host.addEventListener('touchcancel', () => { unhold(); if (drag && drag.touch) drop(false); });
-    host.addEventListener('contextmenu', e => { if (e.target.closest('[data-grip]')) e.preventDefault(); }); // 長按不跳出選單
-    host.addEventListener('pointerdown', e => {
-      const g = e.target.closest('[data-grip]'); if (!g || e.pointerType === 'touch' || e.button !== 0 || drag) return;
-      e.preventDefault(); g.focus({ preventScroll: true });
-      const id = e.pointerId, x = e.clientX, y = e.clientY; try { g.setPointerCapture(id); } catch (err) { }
-      const mv = ev => { if (ev.pointerId !== id) return; if (!drag && Math.hypot(ev.clientX - x, ev.clientY - y) > 3) grab(g, y, false); if (drag) drag.y = ev.clientY; };
-      const up = ev => { if (ev.pointerId !== id) return; for (const k of ['pointermove', 'pointerup', 'pointercancel']) g.removeEventListener(k, k === 'pointermove' ? mv : up); if (drag && !drag.touch) drop(ev.type === 'pointerup'); };
-      g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
-    });
-    host.addEventListener('keydown', e => {
-      const g = e.target.closest && e.target.closest('[data-grip]'); if (!g || drag || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-      const box = g.closest('[data-sort]'), i = +g.dataset.grip, j = i + (e.key === 'ArrowUp' ? -1 : 1);
-      e.preventDefault(); if (box && j >= 0 && j < box.querySelectorAll(`[${row}]`).length) move(box, i, j);
-    });
-    return { stop() { unhold(); drop(false); } };
-  }
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && drag) { e.preventDefault(); drag.drop(false); } }); // 拖的時候按 Esc 只取消拖拉
   /* 保養項目（車輛設定裡）：放開後改表單的順序，按「儲存車輛」才存 */
   function moveRow(i, j) {
     const f = readCar(); if (!f || i === j || j < 0 || j >= f.rows.length) return;
@@ -740,10 +668,17 @@
     $('pl-g' + j).focus({ preventScroll: true }); r.scrollIntoView({ block: 'nearest' });
     r.classList.add('moved'); setTimeout(() => r.classList.remove('moved'), 1200);
   }
-  const rowSort = sortable($('car-b'), $('car-b'), (box, i, j) => moveRow(i, j));
-  $('car').addEventListener('cancel', e => { if (drag) { e.preventDefault(); drag.drop(false); } });
-  $('car').addEventListener('close', () => rowSort.stop());
-  carSort = sortable($('cars'), null, moveCar, 'data-crow');
+  /* 拖拉排序（v5.4 起用 smooth-drag-sort，drag-sort.js／drag-sort.css 原封不動從 ai-skills 複製）：只有每列最右邊的 ≡ 能拖；
+     手指按住半秒才浮起來（沒滿半秒就移動＝照常捲動），滑鼠按下就能拖；浮起來的列跟著走、其他列滑開讓位，放開滑進空位才換順序；
+     拖到捲動區邊緣自動捲（車輛頁避開分頁列）；被系統手勢打斷放回原位；≡ 也能用上下鍵、Home、End 排。
+     兩個清單：車輛頁的 ul.cars（使用中、已停用各一組，各排各的）、修改車輛裡的 #c-rows（只放保養項目的列）。
+     拖或按住的時候雲端同步來的重畫先記著（needDraw），放完再畫，不然拖到一半那列會消失。拖的時候按 Esc 不關車輛視窗。 */
+  let needDraw = false;
+  const idle = () => { if (needDraw && !sorting()) { needDraw = false; draw(); } };
+  const rowSort = makeSortable('#c-rows', { handle: '.ds-handle', vibrate: true, onIdle: idle, onSort(rows, { from, to }) { moveRow(from, to); } });
+  carSort = makeSortable('#cars ul.cars', { handle: '.ds-handle', avoid: 'nav', vibrate: true, onIdle: idle, onSort(rows, { item, from, to }) { moveCar(item.parentElement, from, to); } });
+  sorting = () => rowSort.busy() || carSort.busy();
+  $('car').addEventListener('cancel', e => { if (rowSort.busy()) e.preventDefault(); });
 
   async function saveCar() {
     const f = readCar(), err = m => { $('car-err').textContent = m; $('car-err').scrollIntoView({ block: 'nearest' }); };
